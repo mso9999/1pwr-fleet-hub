@@ -1,0 +1,34 @@
+{
+  "countries": [
+    {
+      "code": "LS",
+      "name": "Lesotho",
+      "iso3": "LSO",
+      "aliases": [],
+      "organizationId": "1pwr_lesotho",
+      "legacyNumericId": "1",
+      "ccLane": "LS",
+      "active": true
+    },
+    {
+      "code": "ZM",
+      "name": "Zambia",
+      "iso3": "ZMB",
+      "aliases": [],
+      "organizationId": "1pwr_zambia",
+      "legacyNumericId": "2",
+      "ccLane": "ZM",
+      "active": true
+    },
+    {
+      "code": "BJ",
+      "name": "Benin",
+      "iso3": "BEN",
+      "aliases": ["BN"],
+      "organizationId": "1pwr_benin",
+      "legacyNumericId": "3",
+      "ccLane": "BN",
+      "active": true
+    }
+  ]
+}

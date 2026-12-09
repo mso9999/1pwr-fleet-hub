@@ -1,7 +1,8 @@
 import type Database from "better-sqlite3";
 import { getDb } from "@/lib/db";
+import { ccLane, countryRecords, resolveCountry } from "@/lib/countryRegistry";
 
-type CountryCode = "LS" | "BN" | "BJ" | "ZM";
+type CountryCode = string;
 
 interface UgpCountryConfig {
   country_code?: string;
@@ -43,7 +44,7 @@ export interface UgpSitesSyncResult {
 }
 
 const DEFAULT_UGP_BASE_URL = "https://ugp.1pwrafrica.com/api";
-const DEFAULT_COUNTRIES: CountryCode[] = ["LS", "BN", "ZM"];
+const DEFAULT_COUNTRIES: CountryCode[] = countryRecords().map((row) => row.code);
 
 /**
  * Legacy fallback coordinates used in FM before external syncing existed.
@@ -74,10 +75,10 @@ function parseCountryList(raw: string | undefined): CountryCode[] {
 }
 
 function orgForCountry(countryCode: string): string | null {
-  const cc = countryCode.toUpperCase();
-  if (cc === "LS") return "1pwr_lesotho";
-  if (cc === "BN" || cc === "BJ") return "1pwr_benin";
-  if (cc === "ZM") return "1pwr_zambia";
+  const code = resolveCountry(countryCode);
+  if (code === "LS") return "1pwr_lesotho";
+  if (code === "BJ") return "1pwr_benin";
+  if (code === "ZM") return "1pwr_zambia";
   return null;
 }
 
@@ -125,7 +126,7 @@ function parseMeta(raw: string | null | undefined): Record<string, unknown> {
 }
 
 async function fetchCountryConfig(baseUrl: string, countryCode: CountryCode): Promise<UgpCountryConfig | null> {
-  const cc = countryCode.toUpperCase();
+  const cc = (ccLane(countryCode) || countryCode).toUpperCase();
   const url = `${baseUrl}/cc/config/${cc}`;
   const resp = await fetch(url, { method: "GET", cache: "no-store" });
   if (resp.ok) return (await resp.json()) as UgpCountryConfig;
