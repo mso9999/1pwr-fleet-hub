@@ -1,61 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
-import { recordMutation } from "@/lib/record-mutation-log";
-import { auditActorFrom } from "@/lib/mutation-audit";
+import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
+import { applyCheckin, canCheckInTrip, validateCheckin } from "@/lib/trip-checkin";
 
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id } = await params;
-  const db = getDb();
-  const body = await request.json();
-  const now = new Date().toISOString();
   const user = await getVerifiedFleetUser(request);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
+  let body: Record<string, unknown> = {};
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    body = {};
+  }
+
+  const db = getDb();
   const trip = db.prepare("SELECT * FROM trips WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
 
-  const distance = body.odoEnd ? body.odoEnd - (trip.odo_start as number) : null;
-
-  db.prepare(`
-    UPDATE trips SET odo_end = ?, arrival_location = ?, checkin_at = ?, issues_observed = ?, load_in = ?, distance = ?
-    WHERE id = ?
-  `).run(
-    body.odoEnd || null,
-    body.arrivalLocation || "",
-    now,
-    body.issuesObserved || "",
-    body.loadIn || "",
-    distance,
-    id
-  );
-
-  const missionId = trip.mission_id ? String(trip.mission_id) : "";
-  if (missionId) {
-    db.prepare(`UPDATE missions SET trip_id = NULL, updated_at = ? WHERE id = ? AND trip_id = ?`).run(
-      now,
-      missionId,
-      id
+  if (!canCheckInTrip(db, trip, user)) {
+    return NextResponse.json(
+      { error: "Only the trip's driver or fleet management can check in this trip.", reason: "forbidden" },
+      { status: 403 }
     );
   }
 
-  db.prepare("UPDATE vehicles SET current_location = ?, status = 'operational', updated_at = ? WHERE id = ?")
-    .run(body.arrivalLocation || "", now, trip.vehicle_id);
-
-  db.prepare(
-    "INSERT INTO status_log (entity_type, entity_id, old_status, new_status, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run("vehicle", trip.vehicle_id, "deployed", "operational", String(trip.driver_name || ""), now);
-
-  db.prepare(
-    "INSERT INTO status_log (entity_type, entity_id, old_status, new_status, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run("trip", id, "checked-out", "checked-in", String(trip.driver_name || ""), now);
-
-  if (body.odoEnd) {
-    db.prepare("UPDATE vehicles SET total_mileage_km = MAX(total_mileage_km, ?) WHERE id = ?")
-      .run(body.odoEnd, trip.vehicle_id);
+  const checked = validateCheckin(trip, body);
+  if (!checked.ok) {
+    return NextResponse.json({ error: checked.error, reason: checked.reason }, { status: checked.status });
   }
+
+  const now = new Date().toISOString();
+  const actor = actorFrom(user);
+  const result = applyCheckin(db, {
+    tripId: id,
+    trip,
+    input: checked,
+    actorName: actor.name,
+    now,
+  });
 
   const updated = db.prepare(`
     SELECT t.*, v.code as vehicle_code FROM trips t JOIN vehicles v ON t.vehicle_id = v.id WHERE t.id = ?
@@ -66,20 +56,18 @@ export async function PATCH(
     entityId: id,
     organizationId: String(trip.organization_id ?? ""),
     action: "checkin",
-    actor: auditActorFrom(user, {
-      id: String(trip.driver_id ?? ""),
-      name: String(trip.driver_name ?? ""),
-    }),
+    actor,
     before: {
       checkin_at: trip.checkin_at,
       odo_end: trip.odo_end,
-      vehicle_status: "deployed",
+      vehicle_status: result.vehicleStatusBefore,
     },
     after: {
-      odo_end: body.odoEnd ?? null,
-      arrival_location: body.arrivalLocation || "",
+      odo_end: checked.odoEnd,
+      arrival_location: checked.arrivalLocation,
       checkin_at: now,
-      vehicle_status: "operational",
+      vehicle_status: result.vehicleStatusAfter,
+      work_order_id: result.workOrderId,
     },
   });
 
