@@ -89,6 +89,13 @@ export async function PATCH(
     return NextResponse.json(updatedDraft);
   }
 
+  if (body.checkinAt !== undefined) {
+    return NextResponse.json(
+      { error: "checkinAt cannot be set here. Use PATCH /api/trips/{id}/checkin to check a trip in.", reason: "use_checkin_endpoint" },
+      { status: 400 }
+    );
+  }
+
   const existing = db.prepare("SELECT * FROM trips WHERE id = ?").get(id);
   if (!existing) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   const beforeSnap = tripAuditSubset(existing as Record<string, unknown>);
@@ -108,7 +115,6 @@ export async function PATCH(
     loadOut: "load_out",
     loadIn: "load_in",
     checkoutAt: "checkout_at",
-    checkinAt: "checkin_at",
     issuesObserved: "issues_observed",
     distance: "distance",
     source: "source",

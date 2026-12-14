@@ -11,6 +11,7 @@ import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { v4 as uuidv4 } from "uuid";
 import { isMultiStopRolloutEnabledServer } from "@/lib/feature-flags";
 import { canViewPrivateDraft } from "@/lib/fleet-roles";
+import { isTripDriver } from "@/lib/trip-checkin";
 import {
   normalizeRouteStops,
   normalizeTripShape,
@@ -85,6 +86,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   query += " ORDER BY t.checkout_at DESC LIMIT 100";
 
   const trips = db.prepare(query).all(...params) as Array<Record<string, unknown>>;
+  const viewer = await getVerifiedFleetUser(request);
+  if (viewer) {
+    for (const t of trips) t.viewer_is_driver = isTripDriver(db, t, viewer);
+  }
   if (!includeStops || trips.length === 0) {
     return NextResponse.json(trips);
   }
@@ -263,11 +268,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const mission = db
-    .prepare("SELECT destination, trip_shape, departure_date, mission_profile FROM missions WHERE id = ?")
+    .prepare("SELECT destination, trip_shape, departure_date, return_date, mission_profile FROM missions WHERE id = ?")
     .get(missionIdRaw) as {
       destination?: string;
       trip_shape?: string;
       departure_date?: string;
+      return_date?: string;
       mission_profile?: string;
     } | undefined;
   const missionStops = rollout
@@ -307,6 +313,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     body.odoStart === undefined || body.odoStart === null || body.odoStart === ""
       ? 0
       : Number(body.odoStart);
+  const missionReturnDay = String(mission?.return_date || "").slice(0, 10);
+  const expectedReturnAt =
+    (typeof body.expectedReturnAt === "string" && body.expectedReturnAt.trim()) ||
+    (/^\d{4}-\d{2}-\d{2}$/.test(missionReturnDay) ? `${missionReturnDay}T23:59:59.000Z` : null);
   const defaultApprovalStatus = "auto-approved";
 
   const driverName = String(body.driverName || "").trim();
@@ -390,7 +400,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     body.authorizedDriverVerified ? 1 : 0,
     JSON.stringify(body.approvedDrivers || []),
     JSON.stringify(body.loadoutManifest || []),
-    body.expectedReturnAt || null,
+    expectedReturnAt,
     body.missionPriority || "normal",
     body.approvalStatus || defaultApprovalStatus,
     body.approvedBy || "",
