@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, Suspense } from "react";
+import { useEffect, useState, useCallback, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -236,27 +236,41 @@ function TripsPageContent(): React.ReactElement {
   const [departTrip, setDepartTrip] = useState<TripRow | null>(null);
   const [isDeparting, setIsDeparting] = useState(false);
 
+  const loadSeq = useRef(0);
   const loadTrips = useCallback(() => {
+    const seq = ++loadSeq.current;
     bearerAuthHeaders()
       .then((headers) => fetch(`/api/trips?org=${organizationId}&includeStops=true`, { headers }))
       .then((r) => r.json())
-      .then((d) => { setTrips(d); setIsLoading(false); })
-      .catch(() => setIsLoading(false));
+      .then((d) => {
+        if (seq !== loadSeq.current) return;
+        setTrips(d);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (seq === loadSeq.current) setIsLoading(false);
+      });
   }, [organizationId, user?.id]);
 
   useEffect(() => {
     loadTrips();
+  }, [loadTrips]);
+
+  useEffect(() => {
     fetch(`/api/reference-data?org=${organizationId}&type=site`).then((r) => r.json()).then((d: Array<RefItem & { active: number }>) => setSites(d.filter((i) => i.active))).catch(() => {});
     fetch(`/api/reference-data?org=${organizationId}&type=mission_type`).then((r) => r.json()).then((d: Array<RefItem & { active: number }>) => setMissionTypes(d.filter((i) => i.active))).catch(() => {});
-  }, [loadTrips, organizationId]);
+  }, [organizationId]);
 
   function canCheckIn(trip: TripRow): boolean {
     if (!user) return false;
-    return (
-      isCheckinManagementRole(user.role) ||
-      trip.viewer_is_driver === true ||
-      (!!trip.driver_id && trip.driver_id === user.id)
-    );
+    if (isCheckinManagementRole(user.role)) return true;
+    return trip.viewer_is_driver === true && !!trip.departed_at;
+  }
+
+  function showCheckIn(trip: TripRow): boolean {
+    if (trip.checkin_at || !canCheckIn(trip)) return false;
+    if (trip.departed_at) return true;
+    return !trip.mission_id;
   }
 
   async function deleteTrip(tripId: string): Promise<void> {
@@ -550,7 +564,7 @@ function TripsPageContent(): React.ReactElement {
                             Start trip
                           </Button>
                         )}
-                        {trip.departed_at && canCheckIn(trip) && (
+                        {showCheckIn(trip) && (
                           <Button size="sm" onClick={() => setCheckinTrip(trip)}>Check In</Button>
                         )}
                       </div>
