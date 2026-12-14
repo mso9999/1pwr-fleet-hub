@@ -14,6 +14,8 @@ import { LoadoutManifestsSection } from "@/components/LoadoutManifestsSection";
 import { TripOdometerLog } from "@/components/TripOdometerLog";
 import { MISSION_PROFILE } from "@/lib/trip-readiness";
 import { canActOnMissionFuel } from "@/lib/fleet-roles";
+import { isCheckinManagementRole } from "@/lib/trip-checkin";
+import { bearerAuthHeaders, jsonHeadersWithBearer } from "@/lib/client-bearer";
 import { fuelPrUrl, fuelRequestGate } from "@/lib/fuel-request-gate";
 import { TripCheckoutForm } from "./checkout-form";
 import { useTutorial } from "@/components/tutorial/tutorial-context";
@@ -43,6 +45,7 @@ interface TripRow {
   vehicle_make: string | null;
   vehicle_model: string | null;
   driver_id?: string;
+  viewer_is_driver?: boolean;
   driver_name: string;
   odo_start: number | null;
   odo_end: number | null;
@@ -234,17 +237,27 @@ function TripsPageContent(): React.ReactElement {
   const [isDeparting, setIsDeparting] = useState(false);
 
   const loadTrips = useCallback(() => {
-    fetch(`/api/trips?org=${organizationId}&includeStops=true`)
+    bearerAuthHeaders()
+      .then((headers) => fetch(`/api/trips?org=${organizationId}&includeStops=true`, { headers }))
       .then((r) => r.json())
       .then((d) => { setTrips(d); setIsLoading(false); })
       .catch(() => setIsLoading(false));
-  }, [organizationId]);
+  }, [organizationId, user?.id]);
 
   useEffect(() => {
     loadTrips();
     fetch(`/api/reference-data?org=${organizationId}&type=site`).then((r) => r.json()).then((d: Array<RefItem & { active: number }>) => setSites(d.filter((i) => i.active))).catch(() => {});
     fetch(`/api/reference-data?org=${organizationId}&type=mission_type`).then((r) => r.json()).then((d: Array<RefItem & { active: number }>) => setMissionTypes(d.filter((i) => i.active))).catch(() => {});
   }, [loadTrips, organizationId]);
+
+  function canCheckIn(trip: TripRow): boolean {
+    if (!user) return false;
+    return (
+      isCheckinManagementRole(user.role) ||
+      trip.viewer_is_driver === true ||
+      (!!trip.driver_id && trip.driver_id === user.id)
+    );
+  }
 
   async function deleteTrip(tripId: string): Promise<void> {
     if (!confirm("Delete this trip record permanently?")) return;
@@ -537,7 +550,9 @@ function TripsPageContent(): React.ReactElement {
                             Start trip
                           </Button>
                         )}
-                        <Button size="sm" onClick={() => setCheckinTrip(trip)}>Check In</Button>
+                        {trip.departed_at && canCheckIn(trip) && (
+                          <Button size="sm" onClick={() => setCheckinTrip(trip)}>Check In</Button>
+                        )}
                       </div>
                     ) : (
                       <span className="text-xs text-zinc-500">Awaiting fleet allocation</span>
@@ -672,10 +687,12 @@ function CheckinForm({ trip, sites, onComplete, onCancel }: {
   onCancel: () => void;
 }): React.ReactElement {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     setIsSubmitting(true);
+    setError(null);
     const fd = new FormData(e.currentTarget);
     const body = {
       odoEnd: Number(fd.get("odoEnd")),
@@ -683,9 +700,18 @@ function CheckinForm({ trip, sites, onComplete, onCancel }: {
       issuesObserved: fd.get("issuesObserved"),
       loadIn: fd.get("loadIn"),
     };
-    const res = await fetch(`/api/trips/${trip.id}/checkin`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (res.ok) onComplete();
-    else setIsSubmitting(false);
+    const res = await fetch(`/api/trips/${trip.id}/checkin`, {
+      method: "PATCH",
+      headers: await jsonHeadersWithBearer(),
+      body: JSON.stringify(body),
+    });
+    if (res.ok) {
+      onComplete();
+      return;
+    }
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setError(data.error || "Check-in failed. Please try again.");
+    setIsSubmitting(false);
   }
 
   return (
@@ -709,8 +735,13 @@ function CheckinForm({ trip, sites, onComplete, onCancel }: {
           </div>
           <div>
             <label className="text-sm font-medium text-zinc-700">Issues Observed</label>
-            <textarea name="issuesObserved" rows={2} className="mt-1.5 flex w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950" placeholder="Any problems? (auto-creates maintenance alert)" />
+            <textarea name="issuesObserved" rows={2} className="mt-1.5 flex w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950" placeholder="Any problems? (a work order is raised for fleet)" />
           </div>
+          {error && (
+            <p role="alert" className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {error}
+            </p>
+          )}
           <div className="sm:col-span-2 flex gap-3">
             <Button type="submit" disabled={isSubmitting} size="lg">{isSubmitting ? "Checking in..." : "Confirm Check-In"}</Button>
             <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
