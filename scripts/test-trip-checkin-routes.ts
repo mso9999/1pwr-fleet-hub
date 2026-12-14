@@ -22,7 +22,6 @@ const USERS: Record<string, U> = {
   fleet: mk("u-fleet", "fleet_lead", "fleet@1pwrafrica.com"),
 };
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const req = require as NodeRequire;
 const authPath = req.resolve("../src/lib/server-auth");
 req.cache[authPath] = {
@@ -37,14 +36,12 @@ req.cache[authPath] = {
   },
 } as unknown as NodeJS.Module;
 
-/* eslint-disable @typescript-eslint/no-require-imports */
 const { NextRequest } = req("next/server") as typeof import("next/server");
 const { getDb } = req("../src/lib/db") as typeof import("../src/lib/db");
 const checkinRoute = req("../src/app/api/trips/[id]/checkin/route") as typeof import("../src/app/api/trips/[id]/checkin/route");
 const tripRoute = req("../src/app/api/trips/[id]/route") as typeof import("../src/app/api/trips/[id]/route");
 const lib = req("../src/lib/trip-checkin") as typeof import("../src/lib/trip-checkin");
 const dep = req("../src/lib/eligible-for-departure") as typeof import("../src/lib/eligible-for-departure");
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 const db = getDb();
 
