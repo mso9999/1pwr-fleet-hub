@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
-import { applyCheckin, canCheckInTrip, validateCheckin } from "@/lib/trip-checkin";
+import {
+  applyCheckin,
+  canCheckInTrip,
+  CheckinConflictError,
+  isCheckinManagementRole,
+  validateCheckin,
+} from "@/lib/trip-checkin";
 
 export async function PATCH(
   request: NextRequest,
@@ -32,20 +38,29 @@ export async function PATCH(
     );
   }
 
-  const checked = validateCheckin(trip, body);
+  const checked = validateCheckin(trip, body, { isManagement: isCheckinManagementRole(user.role) });
   if (!checked.ok) {
     return NextResponse.json({ error: checked.error, reason: checked.reason }, { status: checked.status });
   }
 
   const now = new Date().toISOString();
   const actor = actorFrom(user);
-  const result = applyCheckin(db, {
-    tripId: id,
-    trip,
-    input: checked,
-    actorName: actor.name,
-    now,
-  });
+  let result;
+  try {
+    result = applyCheckin(db, {
+      tripId: id,
+      trip,
+      input: checked,
+      actorName: actor.name,
+      actorId: user.id,
+      now,
+    });
+  } catch (err) {
+    if (err instanceof CheckinConflictError) {
+      return NextResponse.json({ error: err.message, reason: "already_checked_in" }, { status: 409 });
+    }
+    throw err;
+  }
 
   const updated = db.prepare(`
     SELECT t.*, v.code as vehicle_code FROM trips t JOIN vehicles v ON t.vehicle_id = v.id WHERE t.id = ?
@@ -68,6 +83,7 @@ export async function PATCH(
       checkin_at: now,
       vehicle_status: result.vehicleStatusAfter,
       work_order_id: result.workOrderId,
+      ...(checked.legacyNoDeparture ? { legacy_no_departure_checkin: true } : {}),
     },
   });
 

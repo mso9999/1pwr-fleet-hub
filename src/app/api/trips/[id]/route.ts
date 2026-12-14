@@ -4,9 +4,11 @@ import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { normalizeRouteStops } from "@/lib/trip-route";
 import { canEditPrivateDraft, canViewPrivateDraft } from "@/lib/fleet-roles";
+import { isCheckinManagementRole, managementOnlyTripEdits } from "@/lib/trip-checkin";
 
 function tripAuditSubset(r: Record<string, unknown>): Record<string, unknown> {
   return {
+    driver_id: r.driver_id,
     driver_name: r.driver_name,
     odo_start: r.odo_start,
     odo_end: r.odo_end,
@@ -99,6 +101,21 @@ export async function PATCH(
   const existing = db.prepare("SELECT * FROM trips WHERE id = ?").get(id);
   if (!existing) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   const beforeSnap = tripAuditSubset(existing as Record<string, unknown>);
+
+  if (!isCheckinManagementRole(user.role)) {
+    const blocked = managementOnlyTripEdits(existing as Record<string, unknown>, body);
+    if (blocked.length > 0) {
+      const checkedIn = Boolean((existing as Record<string, unknown>).checkin_at);
+      return NextResponse.json(
+        {
+          error: `Only fleet management can change ${blocked.join(", ")}${checkedIn ? " (this trip is already checked in)" : ""}.`,
+          reason: "management_only_fields",
+          fields: blocked,
+        },
+        { status: 403 }
+      );
+    }
+  }
 
   const allowedFields: Record<string, string> = {
     driverName: "driver_name",

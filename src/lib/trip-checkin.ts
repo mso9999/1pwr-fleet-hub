@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { v4 as uuidv4 } from "uuid";
 import { isFleetManagementRole } from "@/lib/fleet-roles";
+import { allocateWorkOrderNumber } from "@/lib/work-order-numbers";
 
 export type CheckinUser = { id: string; email: string; role: string; name: string };
 
@@ -17,11 +18,10 @@ export function isTripDriver(
 ): boolean {
   const driverId = String(trip.driver_id ?? "").trim();
   if (!driverId) return false;
-  if (driverId === user.id) return true;
   const email = (user.email || "").trim();
   if (!email) return false;
   const row = db
-    .prepare("SELECT 1 AS ok FROM ehs_approved_drivers WHERE id = ? AND lower(email) = lower(?) LIMIT 1")
+    .prepare("SELECT 1 AS ok FROM ehs_approved_drivers WHERE id = ? AND lower(trim(email)) = lower(trim(?)) LIMIT 1")
     .get(driverId, email);
   return Boolean(row);
 }
@@ -34,15 +34,59 @@ export function canCheckInTrip(
   return isCheckinManagementRole(user.role) || isTripDriver(db, trip, user);
 }
 
+/** Open trip that predates the depart endpoint: never departed and has no mission to depart from. */
+export function isLegacyNoDepartureTrip(trip: Record<string, unknown>): boolean {
+  return !trip.departed_at && !String(trip.mission_id ?? "").trim();
+}
+
+export class CheckinConflictError extends Error {
+  constructor() {
+    super("This trip has already been checked in.");
+    this.name = "CheckinConflictError";
+  }
+}
+
+/** PATCH /api/trips/{id} body keys (and their trips columns) that only fleet management may change. */
+export const MANAGEMENT_ONLY_TRIP_EDITS: Record<string, string> = {
+  driverId: "driver_id",
+  odoStart: "odo_start",
+  odoEnd: "odo_end",
+  distance: "distance",
+  arrivalLocation: "arrival_location",
+  issuesObserved: "issues_observed",
+  loadIn: "load_in",
+  checkoutAt: "checkout_at",
+  source: "source",
+};
+
+function sameTripValue(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown): string => (v === null || v === undefined ? "" : String(v).trim());
+  const x = norm(a);
+  const y = norm(b);
+  if (x === y) return true;
+  const nx = Number(x);
+  const ny = Number(y);
+  return x !== "" && y !== "" && Number.isFinite(nx) && Number.isFinite(ny) && nx === ny;
+}
+
+/** Keys in a PATCH body that would change a management-only column. Unchanged values are ignored so the edit form can resend them. */
+export function managementOnlyTripEdits(existing: Record<string, unknown>, body: Record<string, unknown>): string[] {
+  return Object.entries(MANAGEMENT_ONLY_TRIP_EDITS)
+    .filter(([key, col]) => body[key] !== undefined && !sameTripValue(existing[col], body[key]))
+    .map(([key]) => key);
+}
+
 export type CheckinValidation =
-  | { ok: true; odoEnd: number; arrivalLocation: string; issues: string; loadIn: string }
+  | { ok: true; odoEnd: number; arrivalLocation: string; issues: string; loadIn: string; legacyNoDeparture: boolean }
   | { ok: false; status: number; error: string; reason: string };
 
 export function validateCheckin(
   trip: Record<string, unknown>,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  opts: { isManagement?: boolean } = {}
 ): CheckinValidation {
-  if (!trip.departed_at) {
+  const legacyNoDeparture = !trip.departed_at && Boolean(opts.isManagement) && isLegacyNoDepartureTrip(trip);
+  if (!trip.departed_at && !legacyNoDeparture) {
     return {
       ok: false,
       status: 409,
@@ -85,6 +129,7 @@ export function validateCheckin(
     arrivalLocation,
     issues: typeof body.issuesObserved === "string" ? body.issuesObserved.trim() : "",
     loadIn: typeof body.loadIn === "string" ? body.loadIn : "",
+    legacyNoDeparture,
   };
 }
 
@@ -102,6 +147,7 @@ export function applyCheckin(
     trip: Record<string, unknown>;
     input: { odoEnd: number; arrivalLocation: string; issues: string; loadIn: string };
     actorName: string;
+    actorId?: string;
     now: string;
   }
 ): CheckinResult {
@@ -111,10 +157,13 @@ export function applyCheckin(
   const vehicleId = trip.vehicle_id;
 
   const tx = db.transaction((): CheckinResult => {
-    db.prepare(
-      `UPDATE trips SET odo_end = ?, arrival_location = ?, checkin_at = ?, issues_observed = ?, load_in = ?, distance = ?
-       WHERE id = ?`
-    ).run(input.odoEnd, input.arrivalLocation, now, input.issues, input.loadIn, distance, tripId);
+    const upd = db
+      .prepare(
+        `UPDATE trips SET odo_end = ?, arrival_location = ?, checkin_at = ?, issues_observed = ?, load_in = ?, distance = ?
+         WHERE id = ? AND checkin_at IS NULL`
+      )
+      .run(input.odoEnd, input.arrivalLocation, now, input.issues, input.loadIn, distance, tripId);
+    if (upd.changes === 0) throw new CheckinConflictError();
 
     const missionId = trip.mission_id ? String(trip.mission_id) : "";
     if (missionId) {
@@ -158,20 +207,27 @@ export function applyCheckin(
     let workOrderId: string | null = null;
     if (input.issues && vehicle) {
       workOrderId = uuidv4();
+      const orgId = String(trip.organization_id || "1pwr_lesotho");
       db.prepare(
-        `INSERT INTO work_orders (id, organization_id, vehicle_id, title, description, type, priority, status, reported_by, downtime_start, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'inspection-flagged', 'medium', 'reported', ?, ?, ?, ?)`
+        `INSERT INTO work_orders (id, organization_id, vehicle_id, title, description, type, priority, status, reported_by, downtime_start, created_at, updated_at, work_order_number, symptom)
+         VALUES (?, ?, ?, ?, ?, 'inspection-flagged', 'medium', 'reported', ?, ?, ?, ?, ?, ?)`
       ).run(
         workOrderId,
-        String(trip.organization_id || "1pwr_lesotho"),
+        orgId,
         vehicleId,
         "Issues reported at trip check-in",
         input.issues,
         actorName,
         now,
         now,
-        now
+        now,
+        allocateWorkOrderNumber(db, orgId),
+        input.issues
       );
+      db.prepare(
+        `INSERT INTO work_order_status_history (work_order_id, from_status, to_status, changed_by_id, changed_by_name, reason, changed_at)
+         VALUES (?, NULL, 'reported', ?, ?, 'Work order created', ?)`
+      ).run(workOrderId, args.actorId ?? "", actorName, now);
     }
 
     return {
