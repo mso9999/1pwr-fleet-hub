@@ -20,7 +20,11 @@ db.exec(`
   CREATE TABLE missions (id TEXT PRIMARY KEY, trip_id TEXT, updated_at TEXT);
   CREATE TABLE status_log (id INTEGER PRIMARY KEY, entity_type TEXT, entity_id TEXT, old_status TEXT, new_status TEXT, changed_by TEXT, changed_at TEXT);
   CREATE TABLE ehs_approved_drivers (id TEXT PRIMARY KEY, email TEXT NOT NULL);
-  CREATE TABLE work_orders (id TEXT PRIMARY KEY, organization_id TEXT, vehicle_id TEXT, title TEXT, description TEXT, type TEXT, priority TEXT, status TEXT, reported_by TEXT, downtime_start TEXT, created_at TEXT, updated_at TEXT);
+  CREATE TABLE work_orders (id TEXT PRIMARY KEY, organization_id TEXT, vehicle_id TEXT, title TEXT, description TEXT, type TEXT, priority TEXT, status TEXT, reported_by TEXT, downtime_start TEXT, created_at TEXT, updated_at TEXT, work_order_number TEXT, symptom TEXT);
+  CREATE TABLE work_order_seq (organization_id TEXT, year INTEGER, seq INTEGER);
+  CREATE TABLE organizations (id TEXT PRIMARY KEY, code TEXT);
+  CREATE TABLE work_order_status_history (id INTEGER PRIMARY KEY, work_order_id TEXT, from_status TEXT, to_status TEXT, changed_by_id TEXT, changed_by_name TEXT, reason TEXT, changed_at TEXT);
+  INSERT INTO organizations (id, code) VALUES ('1pwr_lesotho', '1PWR-LS');
   INSERT INTO ehs_approved_drivers (id, email) VALUES ('ehs1', 'Driver@1pwrafrica.com');
   INSERT INTO vehicles (id, status, total_mileage_km) VALUES ('v1', 'deployed', 1000), ('v2', 'in-maintenance', 1000);
   INSERT INTO missions (id, trip_id) VALUES ('m1', 't1');
@@ -34,7 +38,9 @@ const user = (over: Partial<CheckinUser> = {}): CheckinUser => ({ id: "u1", emai
 
 // authorisation
 assert.equal(canCheckInTrip(db, trip(), user({ email: "driver@1PWRAFRICA.com" })), true, "driver by email, case-insensitive");
-assert.equal(canCheckInTrip(db, trip({ driver_id: "u1" }), user()), true, "driver_id equals user id");
+assert.equal(canCheckInTrip(db, trip({ driver_id: "u1" }), user()), false, "driver_id equal to users.id is not a driver match");
+db.prepare("INSERT INTO ehs_approved_drivers (id, email) VALUES ('ehs2', '  Padded@1pwrafrica.com ')").run();
+assert.equal(canCheckInTrip(db, trip({ driver_id: "ehs2" }), user({ email: "padded@1pwrafrica.com" })), true, "EHS email whitespace/case tolerated");
 assert.equal(canCheckInTrip(db, trip(), user()), false, "other user denied");
 assert.equal(canCheckInTrip(db, trip(), user({ role: "fleet_lead" })), true);
 assert.equal(canCheckInTrip(db, trip(), user({ role: "manager" })), true);
@@ -44,13 +50,17 @@ assert.equal(canCheckInTrip(db, trip({ driver_id: "" }), user({ email: "" })), f
 
 // validation
 const good = { odoEnd: 1200, arrivalLocation: "HQ" };
-const bad = (t: Record<string, unknown>, b: Record<string, unknown>) => {
-  const r = validateCheckin(t, b);
+const bad = (t: Record<string, unknown>, b: Record<string, unknown>, o: { isManagement?: boolean } = {}) => {
+  const r = validateCheckin(t, b, o);
   assert.equal(r.ok, false);
   return r.ok ? null : r;
 };
 assert.equal(bad(trip({ departed_at: null }), good)?.status, 409);
 assert.equal(bad(trip({ departed_at: null }), good)?.reason, "not_departed");
+assert.equal(bad(trip({ departed_at: null, mission_id: null }), good)?.reason, "not_departed", "legacy trip: driver still blocked");
+assert.equal(bad(trip({ departed_at: null }), good, { isManagement: true })?.reason, "not_departed", "mission trip: management blocked too");
+const legacy = validateCheckin(trip({ departed_at: null, mission_id: null }), good, { isManagement: true });
+assert.ok(legacy.ok && legacy.legacyNoDeparture, "legacy trip: management allowed");
 assert.equal(bad(trip({ checkin_at: "2026-12-02" }), good)?.reason, "already_checked_in");
 assert.equal(bad(trip(), { arrivalLocation: "HQ" })?.status, 400);
 assert.equal(bad(trip(), { ...good, odoEnd: "abc" })?.status, 400);
@@ -103,6 +113,9 @@ assert.equal(wo.status, "reported");
 assert.equal(wo.title, "Issues reported at trip check-in");
 assert.equal(wo.description, "Brake squeal");
 assert.equal(wo.vehicle_id, "v2");
+assert.equal(wo.symptom, "Brake squeal");
+assert.equal(wo.work_order_number, "WO-LS-" + new Date().getFullYear() + "-00001");
+assert.equal((db.prepare("SELECT COUNT(*) AS n FROM work_order_status_history").get() as { n: number }).n, 1);
 
 // retry is blocked by the already_checked_in gate, so no duplicate WO
 const t2done = db.prepare("SELECT * FROM trips WHERE id='t2'").get() as Record<string, unknown>;
