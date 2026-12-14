@@ -12,6 +12,7 @@ import { v4 as uuidv4 } from "uuid";
 import { isMultiStopRolloutEnabledServer } from "@/lib/feature-flags";
 import { canViewPrivateDraft } from "@/lib/fleet-roles";
 import { isTripDriver } from "@/lib/trip-checkin";
+import { endOfOrganizationDayIso } from "@/lib/eligible-for-departure";
 import {
   normalizeRouteStops,
   normalizeTripShape,
@@ -316,7 +317,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const missionReturnDay = String(mission?.return_date || "").slice(0, 10);
   const expectedReturnAt =
     (typeof body.expectedReturnAt === "string" && body.expectedReturnAt.trim()) ||
-    (/^\d{4}-\d{2}-\d{2}$/.test(missionReturnDay) ? `${missionReturnDay}T23:59:59.000Z` : null);
+    (/^\d{4}-\d{2}-\d{2}$/.test(missionReturnDay) ? endOfOrganizationDayIso(db, organizationId, missionReturnDay) : null);
   const defaultApprovalStatus = "auto-approved";
 
   const driverName = String(body.driverName || "").trim();

@@ -48,6 +48,7 @@ interface DashboardData {
     destination: string;
     checkout_at: string;
     expected_return_at: string | null;
+    expected_return_date?: string | null;
     mission_priority: string;
   }>;
   recentWorkOrders: Array<{
@@ -252,7 +253,7 @@ export default function DashboardPage(): React.ReactElement {
                         {trip.expected_return_at && (
                           <span>
                             {" "}
-                            · {t("dashboard.returnLabel")}: {new Date(trip.expected_return_at).toLocaleDateString()}
+                            · {t("dashboard.returnLabel")}: {(trip.expected_return_date ? new Date(`${trip.expected_return_date}T12:00:00`) : new Date(trip.expected_return_at)).toLocaleDateString()}
                           </span>
                         )}
                       </div>
