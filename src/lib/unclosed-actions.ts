@@ -174,6 +174,7 @@ function restoreOne(db: Database.Database, kind: UnclosedKind, id: string, nowIs
     `UPDATE ${table}
      SET lifecycle_status = ?, unclosed_prev_status = NULL, unclosed_archived_at = NULL,
          unclosed_notice1_at = NULL, unclosed_notice2_at = NULL,
+         unclosed_wa1_at = NULL, unclosed_wa2_at = NULL, unclosed_wa1_tries = 0, unclosed_wa2_tries = 0,
          unclosed_first_notice_at = ?, unclosed_restart_at = ?
      WHERE id = ?`,
   ).run(restoreTo, nowIso, nowIso, id);

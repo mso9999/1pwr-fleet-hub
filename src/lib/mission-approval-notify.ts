@@ -12,6 +12,7 @@
  *
  * Best-effort by design: notification failures never block the mission write.
  */
+import { postToBridge, waBridgeConfig } from "@/lib/wa-bridge";
 import type Database from "better-sqlite3";
 import { fetchHrEmployeeDirectory } from "@/lib/hr-directory-client";
 import { countryFromOrganization } from "@/lib/hr-approval-roles";
@@ -58,9 +59,8 @@ async function sendWhatsAppApprovalNotice(
   organizationId: string,
   country: string | null,
 ): Promise<WhatsAppNotifyResult> {
-  const url = (process.env.WA_BRIDGE_URL || "").replace(/\/$/, "");
-  const secret = process.env.WA_BRIDGE_SECRET || "";
-  if (!url || !secret) return { ok: false, skipped: "WA_BRIDGE_URL/SECRET not configured" };
+  const bridge = waBridgeConfig();
+  if (!bridge) return { ok: false, skipped: "WA_BRIDGE_URL/SECRET not configured" };
   const { jid, source, reason } = resolveApprovalGroupJid({ organizationId, country });
   if (!jid) {
     const skipped = reason || "no WhatsApp approval group configured";
@@ -71,21 +71,8 @@ async function sendWhatsAppApprovalNotice(
     console.log(`[wa-approval] DRY RUN would post to ${jid} for org ${organizationId}`);
     return { ok: true, skipped: "dry-run", target: source };
   }
-  try {
-    const res = await fetch(`${url}/broadcast`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Bridge-Secret": secret },
-      body: JSON.stringify({ jid, text }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) {
-      const body = (await res.text().catch(() => "")).slice(0, 120);
-      return { ok: false, error: `bridge ${res.status}: ${body}`, target: source };
-    }
-    return { ok: true, target: source };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err), target: source };
-  }
+  const res = await postToBridge(bridge, jid, text);
+  return res.ok ? { ok: true, target: source } : { ok: false, error: res.error, target: source };
 }
 
 interface MissionRow {
