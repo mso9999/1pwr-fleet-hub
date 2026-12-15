@@ -53,7 +53,7 @@ export function validateRoutePlan(args: {
   const destination = args.destination.trim();
   if (!destination) return "Destination is required.";
   if (args.tripShape === TRIP_SHAPES.MULTI_STOP && args.stops.length < 2) {
-    return "Multi-stop missions need at least 2 planned stops.";
+    return "Multi-stop missions need at least one stop between the origin and the destination (a stop that is the destination itself does not count).";
   }
   if (args.tripShape === TRIP_SHAPES.ROUND_TRIP && args.stops.length < 1) {
     return "Round trips need at least one planned destination stop.";
@@ -176,21 +176,41 @@ export function rebuildStoredStopsForRouteChange(args: {
   }
   const lastRest = rest[rest.length - 1];
   const prevDest = args.previousDestination.trim();
-  if (
-    lastRest &&
-    prevDest &&
-    sameLocation(String(lastRest.location || ""), prevDest) &&
-    (!sameLocation(prevDest, args.destination) || args.tripShape === TRIP_SHAPES.ONE_WAY)
-  ) {
+  const sameDestination = sameLocation(prevDest, args.destination);
+  let prevDestStop: RouteStopWithCoords | null = null;
+  if (lastRest && prevDest && sameLocation(String(lastRest.location || ""), prevDest)) {
+    prevDestStop = lastRest;
     rest = rest.slice(0, -1);
+  }
+  // A destination that did not change keeps its own stop data (load, notes, coordinates).
+  const keptDestStop = sameDestination ? prevDestStop : null;
+  const originSame = sameLocation(origin, previousOrigin);
+  if (args.tripShape === TRIP_SHAPES.ONE_WAY) {
+    // One way normally stores the stops only. When stops exist (or the destination row
+    // carries load details) keep the destination row as the last stop, otherwise the
+    // destination would be read as the first stop after the origin.
+    const keptHasData = !!(keptDestStop && (keptDestStop.loadOut || keptDestStop.loadIn || keptDestStop.notes));
+    if (rest.length === 0 && !keptHasData) return [];
+    return [
+      ...rest,
+      {
+        location: args.destination.trim(),
+        loadOut: keptDestStop?.loadOut || "",
+        loadIn: keptDestStop?.loadIn || "",
+        notes: keptDestStop?.notes || "",
+        lat: keptDestStop?.lat ?? null,
+        lng: keptDestStop?.lng ?? null,
+      },
+    ];
   }
   return buildStoredMissionStops({
     tripShape: args.tripShape,
     originLabel: origin,
     destination: args.destination,
-    waypoints: rest,
-    originLat: sameLocation(origin, previousOrigin) ? (returnLeg?.lat ?? null) : null,
-    originLng: sameLocation(origin, previousOrigin) ? (returnLeg?.lng ?? null) : null,
+    // buildStoredMissionStops merges a final stop equal to the destination into the destination row.
+    waypoints: keptDestStop ? [...rest, keptDestStop] : rest,
+    originLat: originSame ? (returnLeg?.lat ?? null) : null,
+    originLng: originSame ? (returnLeg?.lng ?? null) : null,
   });
 }
 

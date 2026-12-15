@@ -42,7 +42,7 @@ Concise business rules implemented in Fleet Hub for planning missions, optional 
   - **Scenario A (2026-07)**: `personnel_manifest[].travel_mode` — `'on_vehicle'` (default) or `'straggler_public_transport'` (passenger missed the company-vehicle departure and is travelling separately by public transport; optional `notes`).
   - **Scenario B (2026-07)**: `transport_mode` — `'company_vehicle'` (default) or `'public_transport'` (entire team travels by public transport, no 1PWR vehicle). When `'public_transport'`, `public_transport_justification` (≥20 chars) is required, `required_vehicle_class` is forced empty, vehicle / DVC / mechanical-inspection / registration-disc gates are skipped, and the trip references a per-org sentinel vehicle (`public_transport_<org>`, `code='PUBLIC-TRANSPORT'`, `is_synthetic=1`) so the trips NOT NULL + FK constraint is satisfied.
 - **mission_stops** (ordered by `stop_order`; `missions.destination` and `missions.departure_location` hold the two ends): the stored order is the order driven. Shapes written by the create/edit form (`buildStoredMissionStops`):
-  - `one_way`: the stops only.
+  - `one_way`: the stops only (a mission re-shaped to one way by PATCH while it has stops keeps the destination row as the last stop, with its load details).
   - `multi_stop`: stops, then the destination as the last row.
   - `round_trip` with stops: stops, destination, then a closing row with note `Return leg` (the origin).
   - `round_trip` without stops: only the `Return leg` row (destination lives on `missions.destination` only).

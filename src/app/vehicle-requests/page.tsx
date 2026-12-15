@@ -44,7 +44,7 @@ import { PendingMissionApprovalActions } from "@/components/PendingMissionApprov
 import { PendingMissionDetailsBoundary } from "@/components/PendingMissionDetailsBoundary";
 import type { FuelDisposition } from "@/lib/fuel-calculator";
 import { reserveVehicleBody } from "@/lib/reserve-vehicle-body";
-import { buildStoredMissionStops } from "@/lib/trip-route";
+import { buildStoredMissionStops, normalizeRouteStops, validateRoutePlan } from "@/lib/trip-route";
 import { arrangeMissionRoute, formatMissionRouteSummary } from "@/lib/mission-route-summary";
 import {
   countSimilarPendingMissions,
@@ -3139,10 +3139,6 @@ function RequestForm({
         lng: s.lng,
       }))
       .filter((s) => s.location || s.lat != null);
-    if (tripShape === "multi_stop" && waypointStops.length < 1) {
-      setMissionFormError("Add at least one stop between the origin and the destination.");
-      return;
-    }
     const finalStops = buildStoredMissionStops({
       tripShape,
       originLabel,
@@ -3157,6 +3153,12 @@ function RequestForm({
       originLat: routePlan.origin.lat,
       originLng: routePlan.origin.lng,
     });
+    // Same rule the server applies, so a stop that is the destination itself is caught here with a clear message.
+    const routeProblem = validateRoutePlan({ tripShape, destination, stops: normalizeRouteStops(finalStops) });
+    if (routeProblem) {
+      setMissionFormError(routeProblem);
+      return;
+    }
     setMissionSubmitting(true);
     try {
       const payload = {
