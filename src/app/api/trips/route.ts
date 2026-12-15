@@ -14,6 +14,7 @@ import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { v4 as uuidv4 } from "uuid";
 import { isMultiStopRolloutEnabledServer } from "@/lib/feature-flags";
 import { canViewPrivateDraft } from "@/lib/fleet-roles";
+import { canCancelTrip } from "@/lib/trip-cancel";
 import {
   normalizeRouteStops,
   normalizeTripShape,
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     params.push(vehicleId);
   }
   if (active === "true") {
-    query += " AND t.checkin_at IS NULL";
+    query += " AND t.checkin_at IS NULL AND COALESCE(t.lifecycle_status, 'active') = 'active'";
   }
 
   query += " ORDER BY t.checkout_at DESC LIMIT 100";
@@ -92,6 +93,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const trips = (db.prepare(query).all(...params) as Array<Record<string, unknown>>).map((t): Record<string, unknown> =>
     viewerDriverIds ? { ...t, viewer_driver_register_ids: viewerDriverIds } : t
   );
+  for (const t of trips) {
+    t.viewer_can_cancel =
+      !!viewer && !t.departed_at && !t.checkin_at && String(t.lifecycle_status || "active") === "active" && canCancelTrip(db, t, viewer);
+  }
   if (!includeStops || trips.length === 0) {
     return NextResponse.json(trips);
   }

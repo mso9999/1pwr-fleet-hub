@@ -1,0 +1,59 @@
+name: Unclosed trips and missions (reminders, then archive)
+
+# INSTALLED DISABLED. Only the manual run (workflow_dispatch) is active.
+# To schedule it, uncomment the `schedule:` block below. Do that only after Matt's OK, on deploy.
+# See docs/UNCLOSED_ARCHIVE.md for the env the server needs (FM_SMTP_*, FM_UNCLOSED_*).
+on:
+  # schedule:
+  #   # Daily 06:45 UTC = 08:45 SAST, after the stale-approval pass (06:30 UTC)
+  #   - cron: "45 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: "Dry run: send nothing, change nothing (the summary lists references and stages only)"
+        type: boolean
+        default: true
+
+jobs:
+  unclosed:
+    name: Remind, then archive trips and missions never closed out
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call unclosed-archive endpoint
+        env:
+          CLEANUP_KEY: ${{ secrets.DRAFT_CLEANUP_SECRET }}
+          FM_BASE: ${{ secrets.FLEET_PUBLIC_BASE_URL }}
+          # A scheduled run has no inputs: it is a real run. A manual run follows the checkbox (default: dry run).
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dryRun || 'false' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLEANUP_KEY:-}" ]; then
+            echo "::error::DRAFT_CLEANUP_SECRET secret is required"
+            exit 1
+          fi
+          BASE="${FM_BASE:-https://fm.1pwrafrica.com}"
+          BASE="${BASE%/}"
+          QUERY=""
+          if [ "${DRY_RUN}" = "true" ]; then QUERY="?dryRun=1"; fi
+          URL="${BASE}/api/sync/unclosed-archive${QUERY}"
+
+          call_url() {
+            local body status
+            body="$(curl -sS -X POST \
+              -H "X-API-Key: ${CLEANUP_KEY}" \
+              --connect-timeout 8 --max-time 180 \
+              -w '\n%{http_code}' "$URL" || true)"
+            status="$(echo "$body" | tail -n 1)"
+            body="$(echo "$body" | sed '$d')"
+            echo "Unclosed archive via ${URL} (status: ${status})"
+            echo "$body"
+            [ "$status" = "200" ]
+          }
+
+          if call_url; then
+            exit 0
+          fi
+          # A failed real run is safe to retry: reminders and archiving are idempotent per day.
+          echo "First attempt failed; retrying once in 30s"
+          sleep 30
+          call_url || { echo "::error::Unclosed archive failed via ${BASE}"; exit 1; }

@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { RefTag } from "@/components/RefTag";
 import { NextActionControl } from "@/components/NextActionControl";
 import { useT } from "@/i18n/locale-context";
-import { nextActionFor, nextActionForRequest, type NextAction } from "@/lib/request-next-action";
+import { cancelTripAction, nextActionFor, nextActionForRequest, type NextAction } from "@/lib/request-next-action";
 import { logisticsStatusKey, missionStatusKey } from "@/lib/request-row-label";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -58,6 +58,8 @@ import {
   sortMissionsNewestFirst,
 } from "@/lib/mission-submitted-time";
 import { RequestTile, RequestsGroupModal, type RequestTileTone } from "@/components/RequestTiles";
+import { CancelTripButton } from "@/components/CancelTripButton";
+import { unclosedLabelText, type UnclosedAnnotation } from "@/lib/unclosed-archive";
 import {
   buildMissionTileGroups,
   deepLinkMissionIdFromParams,
@@ -277,7 +279,7 @@ interface RefRow {
   meta?: string;
 }
 
-interface PlannedMissionRow {
+interface PlannedMissionRow extends Partial<UnclosedAnnotation> {
   id: string;
   destination: string;
   departure_location?: string;
@@ -1006,6 +1008,7 @@ export default function VehicleRequestsPage() {
     canApprove: canApproveMission,
     canAllocateVehicle,
     canArbitrateCapacity: !!missionPerms?.canArbitrateCapacity,
+    canFleetManage: canFullEdit,
   };
 
   const refetchApprovedMissionsFleet = useCallback(async () => {
@@ -1488,6 +1491,14 @@ export default function VehicleRequestsPage() {
       pendingLabel: "awaiting a decision",
       subtitle: "Missions you submitted that are still open. No need to re-file while management has not decided.",
     }),
+    missionTile("needs_close_out", {
+      label: t("unclosed.tile.label"),
+      hint: t("unclosed.tile.hint"),
+      tone: "red",
+      pendingLabel: t("unclosed.tile.label"),
+      dataTutorial: "tutorial-vr-needs-close-out",
+      subtitle: t("unclosed.tile.subtitle"),
+    }),
     missionTile("awaiting_trip", {
       label: "Approved, awaiting trip",
       hint: "Requestor creates the trip",
@@ -1617,6 +1628,21 @@ export default function VehicleRequestsPage() {
       nextPerms,
       todayYmd
     );
+  }
+
+  function needsCloseOutStatusLine(m: PlannedMissionRow): string {
+    const n = Number(m.unclosed_days_overdue) || 0;
+    const overdue = n === 1 ? t("unclosed.daysOverdueOne") : t("unclosed.daysOverdue").replace("{n}", String(n));
+    const stage = unclosedLabelText(
+      {
+        none: t("unclosed.stage.none"),
+        first_sent: t("unclosed.stage.first_sent"),
+        archives_in: t("unclosed.stage.archives_in"),
+        archives_next_run: t("unclosed.stage.archives_next_run"),
+      },
+      { labelKey: m.unclosed_label_key ?? "none", daysUntilArchive: m.unclosed_days_until_archive ?? null }
+    );
+    return `${overdue} · ${t("unclosed.plannedEnd").replace("{date}", m.unclosed_planned_end || "—")} · ${stage}`;
   }
 
   function missionStatusText(m: PlannedMissionRow): string {
@@ -1873,6 +1899,49 @@ export default function VehicleRequestsPage() {
           </>
         );
       }
+      case "needs_close_out":
+        return renderMissionList(
+          "needs_close_out",
+          (m) => {
+            const closeOutAction = missionNext(m, "needs_close_out");
+            const cancel = cancelTripAction({ ...m, viewer_is_trip_driver: !!m.viewer_is_trip_driver });
+            return (
+              <MissionRequestCard
+                mission={{ ...m, ref: m.unclosed_ref ?? m.ref }}
+                tileKey="needs_close_out"
+                statusLine={needsCloseOutStatusLine(m)}
+                nextAction={
+                  <>
+                    <NextActionControl action={closeOutAction} t={t} />
+                    {cancel.allowed && m.unclosed_id && (
+                      <CancelTripButton
+                        tripId={m.unclosed_id}
+                        hasMission
+                        onDone={() => {
+                          void loadData();
+                          void refetchApprovedMissionsFleet();
+                        }}
+                      />
+                    )}
+                  </>
+                }
+                expanded={expandedMissionId === m.id}
+                onToggle={() => toggleExpanded(m.id)}
+                badges={
+                  <>
+                    <Badge variant="warning">{t(`unclosed.kind.${m.unclosed_kind === "mission" ? "mission" : "trip"}`)}</Badge>
+                    {m.unclosed_kind === "trip" && (
+                      <Badge variant="secondary">{t(m.unclosed_departed ? "unclosed.departed" : "unclosed.notDeparted")}</Badge>
+                    )}
+                  </>
+                }
+              >
+                <MissionDetailsList mission={m} />
+              </MissionRequestCard>
+            );
+          },
+          t("unclosed.tile.empty")
+        );
       case "active":
         return renderMissionList(
           "active",
@@ -1909,7 +1978,13 @@ export default function VehicleRequestsPage() {
               nextAction={renderMissionNext(m, "expired", () => void patchMissionArbitration(m.id, "reactivate"))}
               expanded={expandedMissionId === m.id}
               onToggle={() => toggleExpanded(m.id)}
-              badges={<Badge variant="secondary">{String(m.lifecycle_status || "").replace(/_/g, " ")}</Badge>}
+              badges={
+                <Badge variant="secondary">
+                  {String(m.lifecycle_status || "").toLowerCase() === "archived_unclosed"
+                    ? t("unclosed.archivedBadge")
+                    : String(m.lifecycle_status || "").replace(/_/g, " ")}
+                </Badge>
+              }
             >
               <MissionDetailsList mission={m} />
             </MissionRequestCard>

@@ -20,6 +20,8 @@ import { recomputeMissionFuel } from "@/lib/fuel-estimate";
 import { departureDateKey, openShortfall } from "@/lib/capacity-shortfall";
 import { normalizeFuelDisposition } from "@/lib/fuel-calculator";
 import { findSimilarActiveMissions } from "@/lib/mission-duplicates";
+import { UNCLOSED_ARCHIVED_STATUS } from "@/lib/unclosed-archive";
+import { restoreUnclosed } from "@/lib/unclosed-actions";
 
 const MATERIAL_FIELD_PAIRS: ReadonlyArray<[keyof Record<string, unknown>, string]> = [
   ["departure_date", "departureDate"],
@@ -374,6 +376,37 @@ export async function PATCH(
       });
     }
     return NextResponse.json(updated);
+  }
+
+  if (action === "reactivate" && String(row.lifecycle_status || "").toLowerCase() === UNCLOSED_ARCHIVED_STATUS) {
+    // Auto-archived because never closed out: fleet management (or the capacity-arbitration cohort) restores it.
+    const allowed =
+      isFleetManagementForOrg(db, orgId, user) ||
+      (await canArbitrateMissionCapacity(db, orgId, user.email, user.role));
+    if (!allowed) {
+      return NextResponse.json(
+        { error: "Only fleet management may reactivate a mission that was archived because it was never closed out." },
+        { status: 403 }
+      );
+    }
+    const why = String(body.reason || "").trim();
+    if (why.length < 4) {
+      return NextResponse.json({ error: "Provide a reason (at least 4 characters)." }, { status: 400 });
+    }
+    const restored = restoreUnclosed(db, "mission", id, now, actorFrom(user), why);
+    if (!restored.restored) {
+      return NextResponse.json({ error: "This mission is no longer archived." }, { status: 409 });
+    }
+    // Same entry the other reactivations write: it also restarts the approved-but-no-trip clock.
+    recordMutation(db, {
+      entityType: "mission",
+      entityId: id,
+      organizationId: orgId,
+      action: "mission_lifecycle",
+      actor: actorFrom(user),
+      after: { subAction: "reactivate", reason: why, from: UNCLOSED_ARCHIVED_STATUS, alsoRestored: restored.alsoRestored },
+    });
+    return NextResponse.json(db.prepare("SELECT * FROM missions WHERE id = ?").get(id));
   }
 
   if (action === "defer" || action === "cancel_capacity" || action === "reactivate") {

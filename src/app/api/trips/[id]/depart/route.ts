@@ -75,6 +75,20 @@ export async function POST(
     );
   }
 
+  const tripLife = String(trip.lifecycle_status || "active").toLowerCase();
+  if (tripLife !== "active") {
+    return NextResponse.json(
+      {
+        error:
+          tripLife === "archived_unclosed"
+            ? "This trip was archived because it was never closed out. Fleet management must reactivate it first."
+            : "This trip was cancelled and cannot depart.",
+        reason: tripLife === "archived_unclosed" ? "trip_archived" : "trip_cancelled",
+      },
+      { status: 409 }
+    );
+  }
+
   const organizationId = String(trip.organization_id || "1pwr_lesotho");
   const vehicleId = String(trip.vehicle_id || "");
   const missionId = String(trip.mission_id || "");

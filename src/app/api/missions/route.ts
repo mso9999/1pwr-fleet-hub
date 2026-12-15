@@ -7,6 +7,7 @@ import {
 } from "@/lib/db";
 import { attachTripPermissionFacts } from "@/lib/trip-permissions-db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
+import { annotateUnclosed } from "@/lib/unclosed-annotate";
 import { insertPlannedMission } from "@/lib/missions";
 import { notifyMissionApproversOfSubmission } from "@/lib/mission-approval-notify";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
@@ -77,6 +78,21 @@ function withMissionStops(
     const prLinks = prByMission.get(String(r.id || "")) ?? [];
     return { ...r, stops, stop_count: stops.length, pr_links: prLinks };
   });
+}
+
+/** Needs close-out fields; a failure here must never break the mission list. */
+function annotateUnclosedSafe(
+  db: ReturnType<typeof getDb>,
+  org: string,
+  rows: MissionListRow[],
+  user: Awaited<ReturnType<typeof getVerifiedFleetUser>>,
+): unknown[] {
+  try {
+    return annotateUnclosed(db, org, rows, user);
+  } catch (err) {
+    console.error("[api/missions GET] unclosed annotation", err);
+    return rows;
+  }
 }
 
 /**
@@ -193,7 +209,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         isCreator: String(row.created_by_id || "") === user.id,
       });
     });
-    return NextResponse.json(rows);
+    return NextResponse.json(annotateUnclosedSafe(db, org, rows, user));
   } catch (e) {
     console.error("[api/missions GET] first attempt", { org, status, approvalStatus, tripCheckoutEligible, err: e });
     /** Schema drift / partial migrations only — fixed queries like `m.status` do not need this. */
@@ -209,7 +225,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           isCreator: String(row.created_by_id || "") === user.id,
         });
       });
-      return NextResponse.json(rows);
+      return NextResponse.json(annotateUnclosedSafe(db, org, rows, user));
     } catch (e2) {
       const message = e2 instanceof Error ? e2.message : String(e2);
       console.error("[api/missions GET] after schema repair", {
