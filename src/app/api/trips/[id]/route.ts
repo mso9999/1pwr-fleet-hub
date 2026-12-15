@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -22,7 +23,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "T", rawId);
   const db = getDb();
   const isDraft = request.nextUrl.searchParams.get("draft") === "true";
 
@@ -60,7 +62,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "T", rawId);
   const db = getDb();
   const body = await request.json();
   const user = await getVerifiedFleetUser(request);
@@ -188,7 +191,8 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "T", rawId);
   const db = getDb();
   const user = await getVerifiedFleetUser(request);
   if (!user) {

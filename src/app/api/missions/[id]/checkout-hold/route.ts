@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -18,7 +19,8 @@ export async function POST(
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const { id: missionId } = await params;
+  const { id: rawMissionId } = await params;
+  const missionId = resolveIdParam(getDb(), "M", rawMissionId);
   const body = await request.json().catch(() => ({}));
   const reason = String((body as { reason?: string }).reason || "").trim();
   if (reason.length < 8) {

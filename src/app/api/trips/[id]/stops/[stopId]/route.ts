@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -7,7 +8,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; stopId: string }> }
 ): Promise<NextResponse> {
-  const { id: tripId, stopId } = await params;
+  const { id: rawTripId, stopId } = await params;
+  const tripId = resolveIdParam(getDb(), "T", rawTripId);
   const user = await getVerifiedFleetUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

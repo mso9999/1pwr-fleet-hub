@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RefTag } from "@/components/RefTag";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +42,7 @@ interface DashboardData {
   mtbfDays: number;
   activeTrips: Array<{
     id: string;
+    ref?: string | null;
     vehicle_code: string;
     vehicle_make: string;
     vehicle_model: string;
@@ -246,6 +248,7 @@ export default function DashboardPage(): React.ReactElement {
                       <div className="font-medium text-sm">
                         <Badge variant="info" className="mr-2">{trip.vehicle_code}</Badge>
                         → {trip.destination}
+                        <RefTag reference={trip.ref} id={trip.id} className="ml-2" />
                       </div>
                       <div className="text-xs text-zinc-500 mt-0.5">
                         {trip.driver_name} · {new Date(trip.checkout_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

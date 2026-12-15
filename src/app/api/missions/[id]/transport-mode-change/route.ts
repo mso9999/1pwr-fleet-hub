@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { getDb } from "@/lib/db";
@@ -24,7 +25,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id: missionId } = await params;
+  const { id: rawMissionId } = await params;
+  const missionId = resolveIdParam(getDb(), "M", rawMissionId);
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -133,7 +135,8 @@ export async function POST(
 
 /** GET /api/missions/[id]/transport-mode-change — list change requests for a mission. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
-  const { id: missionId } = await params;
+  const { id: rawMissionId } = await params;
+  const missionId = resolveIdParam(getDb(), "M", rawMissionId);
   const db = getDb();
   const rows = db
     .prepare("SELECT * FROM transport_mode_change_requests WHERE mission_id = ? ORDER BY datetime(created_at) DESC")
