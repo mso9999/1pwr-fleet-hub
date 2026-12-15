@@ -35,6 +35,7 @@ export type MutationAction =
   | "backdate_departure"
   | "secondment_return"
   | "unclosed_reminder"
+  | "unclosed_wa"
   | "unclosed_archive"
   | "unclosed_restore"
   | "trip_cancel";

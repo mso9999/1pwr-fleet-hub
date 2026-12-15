@@ -56,6 +56,7 @@
     "test:tile-next-action": "tsx scripts/test-tile-next-action.ts",
     "test:trip-permissions": "tsx scripts/test-trip-permissions.ts",
     "test:unclosed-archive": "tsx scripts/test-unclosed-archive.ts",
+    "test:unclosed-wa": "tsx scripts/test-unclosed-wa.ts",
     "unclosed:dry-run": "tsx scripts/unclosed-archive.ts --dry-run",
     "unclosed:run": "tsx scripts/unclosed-archive.ts",
     "test:trip-cancel": "tsx scripts/test-trip-cancel.ts",
