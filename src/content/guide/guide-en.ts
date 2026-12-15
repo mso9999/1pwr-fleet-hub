@@ -341,7 +341,7 @@ export const guideEn: GuideContent = {
             ". The request is tied to that register row. Superadmin testing may still use overrides where policy allows.",
           ],
           [
-            "The mission form has a map. Search a site for the origin and the destination, or click the map to drop a pin. A ",
+            "The mission form has a map. Search a site for the origin and the destination, or click the map to drop a pin. ",
             B("One mission can cover several sites"),
             ": press ",
             B("+ Add stop"),

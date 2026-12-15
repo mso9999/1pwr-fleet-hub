@@ -947,7 +947,13 @@ export function TripCheckoutForm({
 
           {multiStopEnabled && isMultiStop && (
             <div className="space-y-3 rounded-lg border border-blue-100 bg-blue-50/20 p-4">
-              <p className="text-xs font-medium text-zinc-500 uppercase">Intermediate stops</p>
+              <p className="text-xs font-medium text-zinc-500 uppercase">Route stops, in driving order</p>
+              {plannedStops.length > 0 && (
+                <p className="text-[11px] text-zinc-500">
+                  As planned on the mission: this list includes the destination and, on a round trip, the return to the
+                  origin as the last row.
+                </p>
+              )}
               {stops.map((stop, idx) => (
                 <div key={idx} className="grid gap-2 sm:grid-cols-4 items-end">
                   <Select

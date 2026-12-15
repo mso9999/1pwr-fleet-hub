@@ -12,6 +12,7 @@ import { isFleetManagementForOrg } from "@/lib/fleet-lead-scope";
 import {
   normalizeRouteStops,
   normalizeTripShape,
+  rebuildStoredStopsForRouteChange,
   routeStopsEqual,
   validateRoutePlan,
 } from "@/lib/trip-route";
@@ -502,7 +503,53 @@ export async function PATCH(
       );
     }
   }
-  const incomingStops = body.stops !== undefined ? normalizeRouteStops(body.stops) : null;
+  // When the destination, origin or trip shape changes and no new stop list is sent,
+  // re-shape the stored stops so the old destination / return leg is not read as a stop.
+  let stopsForInsert: unknown[] = Array.isArray(body.stops) ? body.stops : [];
+  let incomingStops = body.stops !== undefined ? normalizeRouteStops(body.stops) : null;
+  if (body.stops === undefined) {
+    const prevDestination = String(row.destination ?? "").trim();
+    const prevOrigin = String(row.departure_location ?? "").trim() || "HQ";
+    const nextDestinationRaw = String(body.destination ?? row.destination ?? "").trim();
+    const nextOrigin = String(body.departureLocation ?? row.departure_location ?? "").trim() || "HQ";
+    const prevShape = normalizeTripShape(row.trip_shape);
+    const nextShape = normalizeTripShape(body.tripShape ?? row.trip_shape);
+    const routeShapeChanging =
+      nextDestinationRaw.toLowerCase() !== prevDestination.toLowerCase() ||
+      nextOrigin.toLowerCase() !== prevOrigin.toLowerCase() ||
+      nextShape !== prevShape;
+    if (routeShapeChanging && nextDestinationRaw) {
+      const storedRows = db
+        .prepare(
+          "SELECT location, load_out, load_in, notes, lat, lng FROM mission_stops WHERE mission_id = ? ORDER BY stop_order"
+        )
+        .all(id) as Array<{
+        location: string;
+        load_out: string | null;
+        load_in: string | null;
+        notes: string | null;
+        lat: number | null;
+        lng: number | null;
+      }>;
+      const rebuilt = rebuildStoredStopsForRouteChange({
+        tripShape: nextShape,
+        originLabel: nextOrigin,
+        destination: nextDestinationRaw,
+        previousDestination: prevDestination,
+        previousOriginLabel: prevOrigin,
+        stored: storedRows.map((r) => ({
+          location: String(r.location || ""),
+          loadOut: String(r.load_out || ""),
+          loadIn: String(r.load_in || ""),
+          notes: String(r.notes || ""),
+          lat: r.lat,
+          lng: r.lng,
+        })),
+      });
+      stopsForInsert = rebuilt;
+      incomingStops = normalizeRouteStops(rebuilt);
+    }
+  }
   const existingStopShape = existingStops.map((s) => ({
     location: String(s.location || "").trim(),
     loadOut: String(s.load_out || "").trim(),
@@ -660,7 +707,7 @@ export async function PATCH(
             id, mission_id, stop_order, location, load_out, load_in, notes, lat, lng, created_at, updated_at
           ) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
-        const rawStops = Array.isArray(body.stops) ? body.stops : [];
+        const rawStops = stopsForInsert;
         for (let i = 0; i < incomingStops.length; i += 1) {
           const stop = incomingStops[i];
           const raw = rawStops[i] as { lat?: unknown; lng?: unknown } | undefined;

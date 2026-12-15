@@ -16,7 +16,14 @@ globalThis.fetch = (async () => {
 }) as typeof fetch;
 
 import { buildTripWaypoints, estimatedRoadKm } from "../src/lib/route-distance";
-import { buildStoredMissionStops, normalizeRouteStops, routeStopsEqual, TRIP_SHAPES, validateRoutePlan } from "../src/lib/trip-route";
+import {
+  buildStoredMissionStops,
+  normalizeRouteStops,
+  rebuildStoredStopsForRouteChange,
+  routeStopsEqual,
+  TRIP_SHAPES,
+  validateRoutePlan,
+} from "../src/lib/trip-route";
 import { arrangeMissionRoute, formatMissionRouteSummary } from "../src/lib/mission-route-summary";
 
 const HQ = { lat: -29.315, lng: 27.487 };
@@ -175,6 +182,87 @@ async function main(): Promise<void> {
   normalizeRouteStops(planned).forEach((s, i) => stopStmt.run(tripId, i + 1, s.location, s.loadOut, s.loadIn, s.notes));
   const tripRows = db.prepare("SELECT location FROM trip_stops WHERE trip_id = ? ORDER BY stop_number").all(tripId) as Array<{ location: string }>;
   assert.deepEqual(tripRows.map((r) => r.location), ["MAT", "MAS", "LSB", "HQ"]);
+
+  // 5. A last stop that repeats the destination does not store a zero-length destination-to-destination leg.
+  const locs = (list: Array<{ location: string }>) => list.map((s) => s.location);
+  assert.deepEqual(
+    locs(buildStoredMissionStops({ tripShape: TRIP_SHAPES.ROUND_TRIP, originLabel: "HQ", destination: "LSB", waypoints: [sitePin("MAT", MAT), sitePin("MAS", MAS), sitePin("LSB", LSB)] })),
+    ["MAT", "MAS", "LSB", "HQ"],
+    "round trip: final stop equal to the destination is not stored twice"
+  );
+  assert.deepEqual(
+    locs(buildStoredMissionStops({ tripShape: TRIP_SHAPES.ROUND_TRIP, originLabel: "HQ", destination: "LSB", waypoints: [sitePin("MAT", MAT), sitePin("lsb", LSB)] })),
+    ["MAT", "LSB", "HQ"],
+    "match ignores case"
+  );
+  assert.deepEqual(
+    locs(buildStoredMissionStops({ tripShape: TRIP_SHAPES.ROUND_TRIP, originLabel: "HQ", destination: "LSB", waypoints: [sitePin("LSB", LSB)] })),
+    ["HQ"],
+    "only stop is the destination: same as a plain round trip"
+  );
+  const withLoad = buildStoredMissionStops({
+    tripShape: TRIP_SHAPES.ROUND_TRIP,
+    originLabel: "HQ",
+    destination: "LSB",
+    waypoints: [{ ...sitePin("LSB", LSB), loadOut: "drill rods", notes: "ask for Thabo" }],
+  });
+  assert.deepEqual(locs(withLoad), ["LSB", "HQ"]);
+  assert.equal(withLoad[0].loadOut, "drill rods", "load details of the dropped stop move to the destination stop");
+  assert.equal(withLoad[0].notes, "ask for Thabo");
+  const multiDup = buildStoredMissionStops({ tripShape: TRIP_SHAPES.MULTI_STOP, originLabel: "HQ", destination: "LSB", waypoints: [sitePin("MAT", MAT), sitePin("LSB", LSB)] });
+  assert.deepEqual(locs(multiDup), ["MAT", "LSB"], "multi-stop: no LSB to LSB leg");
+  assert.deepEqual(
+    locs(buildStoredMissionStops({ tripShape: TRIP_SHAPES.ROUND_TRIP, originLabel: "HQ", destination: "LSB", waypoints: [sitePin("LSB", LSB), sitePin("MAT", MAT)] })),
+    ["LSB", "MAT", "LSB", "HQ"],
+    "a visit to the destination earlier in the run is kept"
+  );
+
+  // 6. Changing destination / trip shape / origin without resending stops re-shapes the stored stops.
+  const rb = (over: Partial<Parameters<typeof rebuildStoredStopsForRouteChange>[0]>) =>
+    rebuildStoredStopsForRouteChange({
+      tripShape: TRIP_SHAPES.ROUND_TRIP,
+      originLabel: "HQ",
+      destination: "LSB",
+      previousDestination: "LSB",
+      stored,
+      ...over,
+    });
+  const summary = (dest: string, list: Array<{ location: string; notes?: string }>) =>
+    formatMissionRouteSummary({ departureLocation: "HQ", destination: dest, stops: asRows(list) });
+
+  const newDest = rb({ destination: "KET" });
+  assert.deepEqual(locs(newDest), ["MAT", "MAS", "KET", "HQ"], "old destination LSB is dropped, not left as a stop");
+  assert.equal(summary("KET", newDest), "HQ → MAT → MAS → KET → HQ");
+  assert.equal(newDest[0].lat, MAT.lat, "stop coordinates are kept");
+  assert.equal(newDest[3].lat, HQ.lat, "return leg coordinates are kept");
+
+  const toMulti = rb({ tripShape: TRIP_SHAPES.MULTI_STOP });
+  assert.deepEqual(locs(toMulti), ["MAT", "MAS", "LSB"], "round trip to multi-stop: return leg removed, destination kept once");
+  const backToRound = rebuildStoredStopsForRouteChange({ tripShape: TRIP_SHAPES.ROUND_TRIP, originLabel: "HQ", destination: "LSB", previousDestination: "LSB", stored: toMulti });
+  assert.deepEqual(locs(backToRound), ["MAT", "MAS", "LSB", "HQ"], "multi-stop back to round trip");
+  assert.deepEqual(locs(rb({ tripShape: TRIP_SHAPES.ONE_WAY })), ["MAT", "MAS"], "one way keeps only the stops");
+
+  const legacy = [sitePin("MAT", MAT), sitePin("MAS", MAS), { ...sitePin("HQ", HQ), notes: "Return leg" }];
+  assert.deepEqual(locs(rb({ stored: legacy, destination: "KET", previousDestination: "LSB" })), ["MAT", "MAS", "KET", "HQ"], "older shape: destination only on the mission");
+  assert.deepEqual(locs(rb({ stored: legacy })), ["MAT", "MAS", "LSB", "HQ"], "older shape, shape unchanged by caller: becomes the new shape");
+
+  const stopless = [{ location: "HQ", loadOut: "", loadIn: "", notes: "Return leg", lat: null, lng: null }];
+  assert.deepEqual(locs(rb({ stored: stopless, destination: "KET", previousDestination: "LSB" })), ["HQ"], "round trip without stops stays as it was");
+  assert.deepEqual(locs(rb({ stored: stopless, tripShape: TRIP_SHAPES.ONE_WAY })), [], "round trip to one way, no stops");
+  assert.deepEqual(locs(rb({ stored: [], tripShape: TRIP_SHAPES.ROUND_TRIP })), ["HQ"], "one way to round trip, no stops");
+
+  const newOrigin = rb({ originLabel: "MAF", previousOriginLabel: "HQ", destination: "LSB" });
+  assert.deepEqual(locs(newOrigin), ["MAT", "MAS", "LSB", "MAF"], "origin change moves the return leg");
+  assert.equal(newOrigin[3].lat, null, "old origin coordinates are not carried to the new origin");
+
+  const keepsData = rb({
+    stored: [{ ...sitePin("MAT", MAT), loadOut: "poles" }, { location: "LSB", loadOut: "", loadIn: "meters", notes: "", lat: LSB.lat, lng: LSB.lng }, { ...sitePin("HQ", HQ), notes: "Return leg" }],
+    tripShape: TRIP_SHAPES.MULTI_STOP,
+  });
+  assert.equal(keepsData[0].loadOut, "poles");
+  assert.equal(keepsData[1].loadIn, "meters", "an unchanged destination keeps its own load details and coordinates");
+  assert.equal(keepsData[1].lat, LSB.lat);
+  assert.equal(validateRoutePlan({ tripShape: TRIP_SHAPES.ROUND_TRIP, destination: "KET", stops: normalizeRouteStops(newDest) }), null);
 
   console.log("round-trip stops tests passed");
 }

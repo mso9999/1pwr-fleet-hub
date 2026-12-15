@@ -48,4 +48,19 @@ assert.deepEqual(
   ["MAK", "KET"]
 );
 
+const dupDest = buildStoredMissionStops({
+  tripShape: TRIP_SHAPES.ROUND_TRIP,
+  originLabel: "HQ",
+  destination: "LSB",
+  waypoints: [
+    { location: "MAT", loadOut: "", loadIn: "", notes: "" },
+    { location: "LSB", loadOut: "", loadIn: "", notes: "" },
+  ],
+});
+assert.deepEqual(
+  dupDest.map((s) => s.location),
+  ["MAT", "LSB", "HQ"],
+  "a final stop equal to the destination is stored once"
+);
+
 console.log("mission stops storage tests passed");

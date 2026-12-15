@@ -353,7 +353,7 @@ export const guideFr: GuideContent = {
             ". La demande est liée à cette ligne du registre. Le superadmin peut encore utiliser des dérogations selon la politique.",
           ],
           [
-            "Le formulaire de mission affiche une carte. Cherchez un site pour l’origine et la destination, ou cliquez sur la carte pour poser une épingle. Un ",
+            "Le formulaire de mission affiche une carte. Cherchez un site pour l’origine et la destination, ou cliquez sur la carte pour poser une épingle. ",
             B("Une seule mission peut couvrir plusieurs sites"),
             " : appuyez sur ",
             B("+ Add stop"),
