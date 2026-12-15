@@ -1,0 +1,241 @@
+/**
+ * "Next action" button per row of the /vehicle-requests tile lists.
+ *
+ * UI affordance only: every permission flag comes from the same server predicates the routes use
+ * (GET /api/me/mission-request-can-approve -> canApproveMissionRequests, canReserveMissionVehicleForOrg,
+ * canArbitrateMissionCapacity) plus the existing `canActOnMissionFuel` cohort (creator / fleet management /
+ * superadmin) for trip steps, which have no per-user server gate. The server stays the source of truth.
+ *
+ * Client-safe pure functions; tested in scripts/test-request-next-action.ts.
+ */
+import { canActOnMissionFuel, isFleetManagementRole } from "@/lib/fleet-roles";
+import { resolveMissionNextOwner, type MissionNextOwnerInput } from "@/lib/mission-next-owner";
+import { isPastReturn } from "@/lib/request-row-label";
+import type { RequestTileKey } from "@/lib/request-tiles";
+
+export type NextActionKind =
+  | "approve"
+  | "resubmit"
+  | "create_trip"
+  | "allocate_vehicle"
+  | "start_trip"
+  | "check_in"
+  | "resolve_capacity"
+  | "reactivate"
+  | "review_request"
+  | "assign_vehicle"
+  | "none";
+
+export type NextActionModal = "approval" | "resubmit" | "allocate" | "capacity" | "reactivate" | "request_detail";
+
+export type WaitingRole = "approver" | "requestor" | "fleetLead" | "driver" | "management";
+
+export type NextActionPerms = {
+  canApprove?: boolean;
+  canAllocateVehicle?: boolean;
+  canArbitrateCapacity?: boolean;
+};
+
+export type NextActionUser = { id: string; role?: string | null } | null | undefined;
+
+export type NextActionItem = MissionNextOwnerInput & {
+  created_by_id?: string | null;
+  return_date?: string | null;
+  /** Set by GET /api/missions: the signed-in user is the trip's driver (same match as PR #18's isTripDriver). */
+  viewer_is_trip_driver?: boolean | null;
+};
+
+export type NextAction = {
+  kind: NextActionKind;
+  /** i18n path under requestNext.action.*; null when there is nothing to press. */
+  labelKey: string | null;
+  /** True when this user may perform it (render the button only then). */
+  allowed: boolean;
+  href?: string;
+  modal?: NextActionModal;
+  /** Set when the action belongs to someone this user is not: render the muted "Waiting on ..." label. */
+  waitingOnRole?: WaitingRole;
+  /** Trip is out and not checked in (existing next-owner `in_progress`). */
+  needsCloseOut?: boolean;
+  pastReturn?: boolean;
+};
+
+const lc = (v: unknown): string => String(v ?? "").trim().toLowerCase();
+
+const NONE: NextAction = { kind: "none", labelKey: null, allowed: false };
+
+function isCreator(item: { created_by_id?: string | null }, user: NextActionUser): boolean {
+  return !!user?.id && String(item.created_by_id || "") === user.id;
+}
+
+/** Trip steps (create / start / check in): creator, fleet management, superadmin - same cohort as the fuel panel. */
+function canActOnTrip(item: { created_by_id?: string | null }, user: NextActionUser): boolean {
+  if (!user) return false;
+  return canActOnMissionFuel({ role: user.role || "", isCreator: isCreator(item, user) });
+}
+
+/**
+ * Start trip: the trip cohort or the trip's driver (depart has no per-user server gate; readiness gates apply).
+ * Check in: fleet management / superadmin or the trip's driver only, matching PR #18's `canCheckInTrip`;
+ * the mission's creator alone is NOT enough.
+ */
+function canStartTrip(item: NextActionItem, user: NextActionUser): boolean {
+  return canActOnTrip(item, user) || !!item.viewer_is_trip_driver;
+}
+
+function canCheckInTrip(item: NextActionItem, user: NextActionUser): boolean {
+  const role = lc(user?.role);
+  return isFleetManagementRole(role) || role === "superadmin" || !!item.viewer_is_trip_driver;
+}
+
+function waitingFor(kind: ReturnType<typeof resolveMissionNextOwner>["kind"]): WaitingRole | undefined {
+  switch (kind) {
+    case "await_approval":
+      return "approver";
+    case "create_trip":
+      return "requestor";
+    case "allocate_vehicle":
+      return "fleetLead";
+    case "checklist_or_depart":
+    case "in_progress":
+      return "driver";
+    case "inactive":
+      return "management";
+    default:
+      return undefined;
+  }
+}
+
+function gated(action: Omit<NextAction, "allowed" | "waitingOnRole">, allowed: boolean, role?: WaitingRole): NextAction {
+  return allowed ? { ...action, allowed: true } : { ...action, allowed: false, waitingOnRole: role };
+}
+
+/** Next action for a mission row shown in `tileKey`. `todayYmd` is UTC `YYYY-MM-DD`. */
+export function nextActionFor(
+  item: NextActionItem,
+  tileKey: RequestTileKey,
+  user: NextActionUser,
+  perms: NextActionPerms,
+  todayYmd: string
+): NextAction {
+  const owner = resolveMissionNextOwner(item);
+  const role = waitingFor(owner.kind);
+  const life = lc(item.lifecycle_status);
+  const approval = lc(item.approval_status);
+
+  switch (tileKey) {
+    case "pending_approval":
+      return gated({ kind: "approve", labelKey: null, modal: "approval" }, !!perms.canApprove, "approver");
+
+    case "my_requests":
+      if (approval === "revision_requested") {
+        // PATCH resubmit: creator or superadmin.
+        const ok = isCreator(item, user) || lc(user?.role) === "superadmin";
+        return gated({ kind: "resubmit", labelKey: "requestNext.action.resubmit", modal: "resubmit" }, ok, "requestor");
+      }
+      if (approval === "approved" && owner.kind === "create_trip") {
+        return gated(
+          { kind: "create_trip", labelKey: "requestNext.action.createTrip", href: owner.href },
+          canActOnTrip(item, user),
+          "requestor"
+        );
+      }
+      return { ...NONE, waitingOnRole: role };
+
+    case "awaiting_trip":
+      return gated(
+        { kind: "create_trip", labelKey: "requestNext.action.createTrip", href: `/trips?mission=${encodeURIComponent(item.id)}` },
+        canActOnTrip(item, user),
+        "requestor"
+      );
+
+    case "awaiting_vehicle":
+      return gated(
+        { kind: "allocate_vehicle", labelKey: "requestNext.action.allocateVehicle", modal: "allocate" },
+        !!perms.canAllocateVehicle,
+        "fleetLead"
+      );
+
+    case "active": {
+      if (owner.kind === "in_progress") {
+        return gated(
+          {
+            kind: "check_in",
+            labelKey: "requestNext.action.checkIn",
+            href: owner.href,
+            needsCloseOut: true,
+            pastReturn: isPastReturn(item, todayYmd),
+          },
+          canCheckInTrip(item, user),
+          "driver"
+        );
+      }
+      if (owner.kind === "checklist_or_depart") {
+        return gated(
+          { kind: "start_trip", labelKey: "requestNext.action.startTrip", href: owner.href },
+          canStartTrip(item, user),
+          "driver"
+        );
+      }
+      if (owner.kind === "allocate_vehicle") {
+        return gated(
+          { kind: "allocate_vehicle", labelKey: "requestNext.action.allocateVehicle", modal: "allocate" },
+          !!perms.canAllocateVehicle,
+          "fleetLead"
+        );
+      }
+      return NONE;
+    }
+
+    case "arbitration":
+      if (life === "deferred" || life === "capacity_cancelled") {
+        return gated(
+          { kind: "reactivate", labelKey: "requestNext.action.reactivate", modal: "reactivate" },
+          !!perms.canArbitrateCapacity,
+          "management"
+        );
+      }
+      // Defer / Cancel (capacity) are alternatives; the existing two buttons are kept, labelKey stays null.
+      return gated({ kind: "resolve_capacity", labelKey: null, modal: "capacity" }, !!perms.canArbitrateCapacity, "management");
+
+    case "expired":
+      if (life === "deferred" || life === "capacity_cancelled") {
+        return gated(
+          { kind: "reactivate", labelKey: "requestNext.action.reactivate", modal: "reactivate" },
+          !!perms.canArbitrateCapacity,
+          "management"
+        );
+      }
+      // checkout_hold has its own route that no tile wires up: show who owns it, no button.
+      return { ...NONE, waitingOnRole: life === "checkout_hold" ? "management" : undefined };
+
+    case "rejected_withdrawn":
+    default:
+      return NONE;
+  }
+}
+
+export type LogisticsRequestItem = {
+  status?: string | null;
+  assigned_vehicle_id?: string | null;
+  display_assigned_vehicle_id?: string | null;
+};
+
+/**
+ * Driver logistics (pool queue) row. Mirrors RequestDetailModal's own gates:
+ * approve when status=requested && canApprove; assign/reserve when canAllocateVehicle and no vehicle yet.
+ * The button opens that existing modal.
+ */
+export function nextActionForRequest(item: LogisticsRequestItem, perms: NextActionPerms): NextAction {
+  const status = lc(item.status);
+  const hasVehicle = !!String(item.display_assigned_vehicle_id || item.assigned_vehicle_id || "").trim();
+  if (status === "requested" && perms.canApprove) {
+    return { kind: "review_request", labelKey: "requestNext.action.reviewApprove", modal: "request_detail", allowed: true };
+  }
+  if ((status === "approved" || status === "requested") && !hasVehicle && perms.canAllocateVehicle) {
+    return { kind: "assign_vehicle", labelKey: "requestNext.action.assignVehicle", modal: "request_detail", allowed: true };
+  }
+  if (status === "requested") return { ...NONE, kind: "review_request", waitingOnRole: "approver" };
+  if (status === "approved" && !hasVehicle) return { ...NONE, kind: "assign_vehicle", waitingOnRole: "fleetLead" };
+  return NONE;
+}
