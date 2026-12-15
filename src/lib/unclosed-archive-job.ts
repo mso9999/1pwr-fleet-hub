@@ -27,6 +27,24 @@ import { planUnclosed, type DueItem } from "@/lib/unclosed-plan";
 import { archiveUnclosed, recordReminder, stampFirstNotice } from "@/lib/unclosed-actions";
 import { digestSubject, digestText, emailLocaleFor, type DigestItem, type DigestStage } from "@/lib/unclosed-email";
 import type { Locale } from "@/i18n/messages";
+import { fetchHrEmployeeDirectory } from "@/lib/hr-directory-client";
+import { resolveApprovalGroupJid } from "@/lib/wa-approval-routing";
+import { waBridgeConfig } from "@/lib/wa-bridge";
+import {
+  WA_MAX_TRIES,
+  bridgeSender,
+  emptyWaSummary,
+  executeWa,
+  normalisePhone,
+  planWa,
+  unclosedWaDmEnabled,
+  unclosedWaEnabled,
+  type HrPerson,
+  type WaSender,
+  type WaStage,
+  type WaSummary,
+  type WaTarget,
+} from "@/lib/unclosed-wa";
 
 export type SendMailFn = (message: MailMessage) => Promise<MailResult>;
 
@@ -39,6 +57,18 @@ export interface UnclosedRunOptions {
   archiveEnabled?: boolean;
   /** Overrides the mail-channel check (tests that inject sendMail are treated as configured). */
   baseUrl?: string;
+  /** Overrides FM_UNCLOSED_WA_ENABLED (tests). */
+  waEnabled?: boolean;
+  /** Overrides FM_UNCLOSED_WA_DM_ENABLED (tests). */
+  waDmEnabled?: boolean;
+  /** Fake sender for tests; when set the bridge env is not required. */
+  waSender?: WaSender;
+  /** Staff phone source for 1:1 messages (default: the HR directory). */
+  hrDirectory?: () => Promise<HrPerson[] | null>;
+  /** Backoff between the two in-call WA attempts, ms (tests use 0). */
+  waBackoffMs?: number;
+  /** Routing env for the WA group map (tests). */
+  waEnv?: Record<string, string | undefined>;
 }
 
 export type ItemOutcome =
@@ -84,6 +114,8 @@ export interface UnclosedRunSummary {
   emailFailures: number;
   deferredMaxPerRun: number;
   items: UnclosedRunItem[];
+  /** WhatsApp reminders (counts and references only); absent when FM_UNCLOSED_WA_ENABLED is off. */
+  wa?: WaSummary;
 }
 
 function userEmail(db: Database.Database, userId: string): string | null {
@@ -306,7 +338,129 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
   for (const w of work) {
     summary.items.push(itemRow(w.due, w.recipients.direct.length + w.recipients.fleet.length, w.outcome));
   }
+
+  // WhatsApp runs after the email pass and can never change what the email pass did.
+  const waOn = opts.waEnabled ?? unclosedWaEnabled();
+  if (waOn) {
+    try {
+      summary.wa = await runWaPhase(db, {
+        opts, now, nowIso, dryRun, cfg, baseUrl, mailAvailable, candidates,
+        runKeys: new Map(work.map((w) => [`${w.due.c.kind}:${w.due.c.id}`, w.due.stage])),
+      });
+    } catch (err) {
+      console.warn(`[unclosed-wa] WhatsApp phase failed: ${err instanceof Error ? err.message : String(err)}`);
+      summary.wa = { ...emptyWaSummary({ enabled: true, dmEnabled: false, bridgeConfigured: false }), inactiveReason: "error" };
+    }
+  }
   return summary;
+}
+
+interface WaPhaseCtx {
+  opts: UnclosedRunOptions;
+  now: Date;
+  nowIso: string;
+  dryRun: boolean;
+  cfg: UnclosedConfig;
+  baseUrl: string;
+  mailAvailable: boolean;
+  candidates: UnclosedCandidate[];
+  runKeys: Map<string, DigestStage>;
+}
+
+interface WaRow {
+  n1: string | null; n2: string | null; w1: string | null; w2: string | null; t1: number; t2: number;
+}
+
+function readWaRow(db: Database.Database, c: UnclosedCandidate): WaRow {
+  const table = c.kind === "trip" ? "trips" : "missions";
+  try {
+    const r = db
+      .prepare(
+        `SELECT unclosed_notice1_at AS n1, unclosed_notice2_at AS n2, unclosed_wa1_at AS w1, unclosed_wa2_at AS w2,
+                COALESCE(unclosed_wa1_tries, 0) AS t1, COALESCE(unclosed_wa2_tries, 0) AS t2 FROM ${table} WHERE id = ?`,
+      )
+      .get(c.id) as WaRow | undefined;
+    if (r) return r;
+  } catch {
+    /* database not migrated yet (read-only dry run on an old copy): no WA state */
+  }
+  return { n1: c.state.notice1At?.toISOString() ?? null, n2: c.state.notice2At?.toISOString() ?? null, w1: null, w2: null, t1: 0, t2: 0 };
+}
+
+function personName(db: Database.Database, email: string, hints: Record<string, string>): string {
+  try {
+    const r = db.prepare("SELECT name, first_name, last_name FROM users WHERE lower(email) = ?").get(email) as
+      | { name?: string; first_name?: string; last_name?: string }
+      | undefined;
+    const n = String(r?.name || "").trim() || `${r?.first_name ?? ""} ${r?.last_name ?? ""}`.trim();
+    if (n) return n;
+  } catch {
+    /* fall through */
+  }
+  return hints[email]?.trim() || email.split("@")[0];
+}
+
+async function runWaPhase(db: Database.Database, x: WaPhaseCtx): Promise<WaSummary> {
+  const { opts, now, dryRun, cfg } = x;
+  const dmEnabled = opts.waDmEnabled ?? unclosedWaDmEnabled();
+  const sender = opts.waSender ?? bridgeSender();
+  const configured = !!opts.waSender || !!waBridgeConfig();
+  const summary = emptyWaSummary({ enabled: true, dmEnabled, bridgeConfigured: configured });
+  if (!dryRun && !x.mailAvailable) return { ...summary, inactiveReason: "mail_unavailable" };
+  if (!dryRun && !configured) return { ...summary, inactiveReason: "bridge_not_configured" };
+
+  const targets: WaTarget[] = [];
+  for (const c of x.candidates) {
+    const key = `${c.kind}:${c.id}`;
+    const due = x.runKeys.get(key);
+    if (due === "archive") continue;
+    const row = readWaRow(db, c);
+    const stage: WaStage | null = due === "remind1" ? 1 : due === "remind2" ? 2 : row.n2 ? 2 : row.n1 ? 1 : null;
+    if (!stage) continue;
+    if ((stage === 1 ? row.w1 : row.w2) || (stage === 1 ? row.t1 : row.t2) >= WA_MAX_TRIES) {
+      if (stage === 1 ? row.w1 : row.w2) summary.alreadyDone += 1;
+      else summary.maxAttempts += 1;
+      continue;
+    }
+    const detail = loadItemDetail(db, c);
+    const rec = recipientsFor(db, c, detail, stage === 1 ? "remind1" : "remind2");
+    const view = describeUnclosed(c, c.state, now, cfg);
+    const hints: Record<string, string> = {};
+    const requester = userEmail(db, detail.requesterId);
+    if (requester && detail.requesterName) hints[requester] = detail.requesterName;
+    if (detail.driverEmail && detail.driverName) hints[detail.driverEmail] = detail.driverName;
+    targets.push({
+      key, kind: c.kind, id: c.id, label: refLabel({ ref: c.ref, id: c.id }), country: c.country, organizationId: c.organizationId,
+      stage, destination: detail.destination || c.destination, plannedEnd: c.plannedEnd, daysOverdue: view.daysOverdue,
+      departed: c.departed,
+      archiveOn: earliestArchiveDay(c, { ...c.state, notice2At: c.state.notice2At ?? now }, cfg),
+      direct: rec.direct, fleet: rec.fleet, nameHints: hints,
+    });
+  }
+
+  const phones = new Map<string, string>();
+  if (dmEnabled && targets.length > 0) {
+    const people = await (opts.hrDirectory ?? defaultHrDirectory)().catch(() => null);
+    for (const p of people ?? []) {
+      const digits = normalisePhone(p.phone);
+      if (digits && p.email) phones.set(p.email.trim().toLowerCase(), digits);
+    }
+  }
+  const plan = planWa(targets, {
+    dmEnabled,
+    phones,
+    nameOf: (email, hints) => personName(db, email, hints),
+    groupJidFor: (t) => resolveApprovalGroupJid({ organizationId: t.organizationId, country: t.country, env: opts.waEnv }).jid,
+    baseUrl: x.baseUrl,
+  });
+  await executeWa({ db, targets, plan, summary, sender, dryRun, nowIso: x.nowIso, backoffMs: opts.waBackoffMs ?? 1000 });
+  if (dryRun && !configured) summary.inactiveReason = "bridge_not_configured: a real run would send nothing";
+  return summary;
+}
+
+async function defaultHrDirectory(): Promise<HrPerson[] | null> {
+  const r = await fetchHrEmployeeDirectory();
+  return r.ok && r.employees ? r.employees.map((e) => ({ email: e.email, phone: e.phone })) : null;
 }
 
 function itemRow(d: DueItem, recipients: number, outcome: ItemOutcome): UnclosedRunItem {
