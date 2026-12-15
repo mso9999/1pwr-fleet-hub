@@ -63,13 +63,13 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id: rawId } = await params;
-  const id = resolveIdParam(getDb(), "T", rawId);
   const db = getDb();
   const body = await request.json();
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const id = resolveIdParam(db, "T", rawId);
   const isDraft = request.nextUrl.searchParams.get("draft") === "true";
 
   if (isDraft) {
@@ -192,12 +192,12 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id: rawId } = await params;
-  const id = resolveIdParam(getDb(), "T", rawId);
   const db = getDb();
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const id = resolveIdParam(db, "T", rawId);
   const isDraft = request.nextUrl.searchParams.get("draft") === "true";
 
   if (isDraft) {

@@ -92,10 +92,6 @@ export function parseRef(raw: string | null | undefined): ParsedRef | null {
   return { date: m[1], kind: m[2] as RefKind, seq: parseInt(m[3], 10), dest: m[4], cc: m[5] as RefCountry };
 }
 
-export function isHumanRef(raw: string | null | undefined): boolean {
-  return parseRef(raw) !== null;
-}
-
 /** Short hex id for muted/secondary display only. */
 export function shortId(id: string | null | undefined): string {
   return String(id ?? "").slice(0, 8);
@@ -213,11 +209,46 @@ function maxSeqInTable(db: Database.Database, kind: RefKind, cc: RefCountry): nu
 }
 
 /**
+ * In-memory sequence cursor for bulk allocation inside one transaction: the (kind, country) maximum is read
+ * once, then incremented in memory; `flush` writes the high-water counters back. Yields the same numbers as
+ * calling nextSeq per row, without rescanning the table each time.
+ */
+class SeqCursor {
+  private last = new Map<string, number>();
+
+  next(db: Database.Database, kind: RefKind, cc: RefCountry): number {
+    const key = `${kind}|${cc}`;
+    let cur = this.last.get(key);
+    if (cur === undefined) {
+      const row = db.prepare("SELECT last_seq FROM human_ref_counters WHERE kind = ? AND cc = ?").get(kind, cc) as
+        | { last_seq: number }
+        | undefined;
+      cur = Math.max(row?.last_seq ?? 0, maxSeqInTable(db, kind, cc));
+    }
+    cur += 1;
+    this.last.set(key, cur);
+    return cur;
+  }
+
+  flush(db: Database.Database): void {
+    const upsert = db.prepare(
+      `INSERT INTO human_ref_counters (kind, cc, last_seq) VALUES (?, ?, ?)
+       ON CONFLICT(kind, cc) DO UPDATE SET last_seq = excluded.last_seq`
+    );
+    for (const [key, seq] of this.last) {
+      const [kind, cc] = key.split("|");
+      upsert.run(kind, cc, seq);
+    }
+  }
+}
+
+/**
  * Next sequence for (kind, country): max(existing refs, high-water counter) + 1.
  * Must run inside the caller's write transaction (see allocateRef); the counter is bumped
  * so a deleted newest row never lets a number be reused.
  */
-function nextSeq(db: Database.Database, kind: RefKind, cc: RefCountry): number {
+function nextSeq(db: Database.Database, kind: RefKind, cc: RefCountry, cursor?: SeqCursor): number {
+  if (cursor) return cursor.next(db, kind, cc);
   const row = db.prepare("SELECT last_seq FROM human_ref_counters WHERE kind = ? AND cc = ?").get(kind, cc) as
     | { last_seq: number }
     | undefined;
@@ -236,11 +267,12 @@ function nextSeq(db: Database.Database, kind: RefKind, cc: RefCountry): number {
  */
 export function allocateRef(
   db: Database.Database,
-  p: { kind: RefKind; organizationId: string; createdAt?: string | Date | null; dest: string }
+  p: { kind: RefKind; organizationId: string; createdAt?: string | Date | null; dest: string },
+  cursor?: SeqCursor
 ): string {
   const cc = refCountry(p.organizationId);
   return withWriteLock(db, p.kind, cc, () =>
-    buildRef({ date: refDateStamp(p.createdAt, cc), kind: p.kind, seq: nextSeq(db, p.kind, cc), dest: p.dest, cc })
+    buildRef({ date: refDateStamp(p.createdAt, cc), kind: p.kind, seq: nextSeq(db, p.kind, cc, cursor), dest: p.dest, cc })
   );
 }
 
@@ -286,15 +318,20 @@ export function allocateMissionRef(
     departureLocation?: string | null;
     destination?: string | null;
     stops?: Array<string | null | undefined>;
-  }
+  },
+  cursor?: SeqCursor
 ): string {
   return withWriteLock(db, "M", refCountry(p.organizationId), () =>
-    allocateRef(db, {
-      kind: "M",
-      organizationId: p.organizationId,
-      createdAt: p.createdAt,
-      dest: destForOrg(db, p.organizationId, p),
-    })
+    allocateRef(
+      db,
+      {
+        kind: "M",
+        organizationId: p.organizationId,
+        createdAt: p.createdAt,
+        dest: destForOrg(db, p.organizationId, p),
+      },
+      cursor
+    )
   );
 }
 
@@ -307,15 +344,20 @@ export function allocateTripRef(
     destination?: string | null;
     missionId?: string | null;
     stops?: Array<string | null | undefined>;
-  }
+  },
+  cursor?: SeqCursor
 ): string {
   return withWriteLock(db, "T", refCountry(p.organizationId), () =>
-    allocateRef(db, {
-      kind: "T",
-      organizationId: p.organizationId,
-      createdAt: p.createdAt,
-      dest: destForTrip(db, p.organizationId, p),
-    })
+    allocateRef(
+      db,
+      {
+        kind: "T",
+        organizationId: p.organizationId,
+        createdAt: p.createdAt,
+        dest: destForTrip(db, p.organizationId, p),
+      },
+      cursor
+    )
   );
 }
 
@@ -338,6 +380,7 @@ export function backfillHumanRefs(db: Database.Database): BackfillResult {
   if (!pendingM && !pendingT) return result;
 
   const tx = db.transaction(() => {
+    const cursor = new SeqCursor();
     if (pendingM) {
       const rows = db
         .prepare("SELECT id, organization_id, created_at, departure_location, destination FROM missions WHERE ref IS NULL AND COALESCE(notes, '') NOT LIKE '%[fleet-hub tutorial sandbox]%'")
@@ -352,7 +395,7 @@ export function backfillHumanRefs(db: Database.Database): BackfillResult {
           departureLocation: r.departure_location,
           destination: r.destination,
           stops,
-        });
+        }, cursor);
         upd.run(ref, r.id);
         result.missions += 1;
       }
@@ -369,14 +412,37 @@ export function backfillHumanRefs(db: Database.Database): BackfillResult {
           departureLocation: r.departure_location,
           destination: r.destination,
           missionId: r.mission_id,
-        });
+        }, cursor);
         upd.run(ref, r.id);
         result.trips += 1;
       }
     }
+    cursor.flush(db);
   });
   tx.immediate();
   return result;
+}
+
+let humanRefMigrationFailed = false;
+
+/** Test hook: simulates a fresh process start (a failed migration is retried only then). */
+export function resetHumanRefMigrationState(): void {
+  humanRefMigrationFailed = false;
+}
+
+/**
+ * Schema + backfill step run from getDb(). If it throws (the backfill transaction rolls back) it logs once and is
+ * not retried by later getDb() calls in this process; the next process start retries.
+ */
+export function runHumanRefMigration(db: Database.Database): void {
+  if (humanRefMigrationFailed) return;
+  try {
+    ensureHumanRefSchema(db);
+    backfillHumanRefs(db);
+  } catch (err) {
+    humanRefMigrationFailed = true;
+    console.error('[db] migration "migrateHumanRefs" failed; not retrying in this process:', err);
+  }
 }
 
 function sortByCreation<T extends { id: string }>(rows: T[], created: (r: T) => string): T[] {

@@ -29,11 +29,11 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id: rawId } = await params;
-  const id = resolveIdParam(getDb(), "T", rawId);
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const id = resolveIdParam(getDb(), "T", rawId);
 
   let body: Record<string, unknown> = {};
   try {

@@ -9,9 +9,9 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string; stopId: string }> }
 ): Promise<NextResponse> {
   const { id: rawTripId, stopId } = await params;
-  const tripId = resolveIdParam(getDb(), "T", rawTripId);
   const user = await getVerifiedFleetUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const tripId = resolveIdParam(getDb(), "T", rawTripId);
 
   const db = getDb();
   const trip = db

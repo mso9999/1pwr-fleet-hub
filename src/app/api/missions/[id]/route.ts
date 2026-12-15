@@ -171,11 +171,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id: rawId } = await params;
-  const id = resolveIdParam(getDb(), "M", rawId);
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const id = resolveIdParam(getDb(), "M", rawId);
 
   const body = await request.json();
   const db = getDb();
