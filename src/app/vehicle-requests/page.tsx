@@ -45,7 +45,7 @@ import { PendingMissionDetailsBoundary } from "@/components/PendingMissionDetail
 import type { FuelDisposition } from "@/lib/fuel-calculator";
 import { reserveVehicleBody } from "@/lib/reserve-vehicle-body";
 import { buildStoredMissionStops } from "@/lib/trip-route";
-import { formatMissionRouteSummary } from "@/lib/mission-route-summary";
+import { arrangeMissionRoute, formatMissionRouteSummary } from "@/lib/mission-route-summary";
 import {
   countSimilarPendingMissions,
   formatMissionSubmittedAt,
@@ -239,19 +239,25 @@ function noTripClearDate(m: PlannedMissionRow): string | null {
 }
 
 function missionRoutePoints(m: PlannedMissionRow): Array<{ label: string; siteCode?: string; lat?: number | null; lng?: number | null }> {
-  const origin = missionOriginLabel(m);
-  const stops = [...(Array.isArray(m.stops) ? m.stops : [])].sort((a, b) => (a.stop_order || 0) - (b.stop_order || 0));
-  const dest = String(m.destination || "").trim();
+  const arranged = arrangeMissionRoute({
+    departureLocation: m.departure_location,
+    destination: m.destination,
+    stops: Array.isArray(m.stops) ? m.stops : [],
+  });
   const points: Array<{ label: string; siteCode?: string; lat?: number | null; lng?: number | null }> = [
-    { label: origin, siteCode: origin },
+    { label: arranged.origin, siteCode: arranged.origin },
   ];
-  for (const s of stops) {
-    const label = String(s.location || "").trim();
-    if (!label) continue;
-    points.push({ label, siteCode: label, lat: s.lat ?? null, lng: s.lng ?? null });
+  for (const p of arranged.path) {
+    points.push(
+      p.stop
+        ? { label: p.label, siteCode: p.label, lat: p.stop.lat ?? null, lng: p.stop.lng ?? null }
+        : { label: p.label, siteCode: p.label }
+    );
   }
-  if (dest && !points.slice(1).some((p) => p.label.toLowerCase() === dest.toLowerCase())) {
-    points.push({ label: dest, siteCode: dest });
+  // A round trip's way back is drawn by the map itself; any other shape keeps its closing stop.
+  if (arranged.returnLeg && normalizeTripShape(m.trip_shape) !== "round_trip") {
+    const r = arranged.returnLeg;
+    points.push({ label: arranged.origin, siteCode: arranged.origin, lat: r.lat ?? null, lng: r.lng ?? null });
   }
   return points;
 }
@@ -3134,7 +3140,7 @@ function RequestForm({
       }))
       .filter((s) => s.location || s.lat != null);
     if (tripShape === "multi_stop" && waypointStops.length < 1) {
-      setMissionFormError("Add at least one stop between the origin and the destination, or mark the trip as a round trip.");
+      setMissionFormError("Add at least one stop between the origin and the destination.");
       return;
     }
     const finalStops = buildStoredMissionStops({

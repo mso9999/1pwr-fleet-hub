@@ -65,8 +65,11 @@ export type RouteStopWithCoords = RouteStopNormalized & {
 };
 
 /**
- * Stops persisted on mission_stops — destination lives on missions.destination;
- * round trips store intermediate + return leg only (no duplicate dest row).
+ * Stops persisted on mission_stops. The destination also lives on missions.destination.
+ * - one way: the stops only
+ * - multi-stop: stops, then the destination
+ * - round trip: just the return leg when there are no stops; otherwise stops,
+ *   destination, return leg (so the stored order is the order driven)
  */
 export function buildStoredMissionStops(args: {
   tripShape: TripShape;
@@ -101,7 +104,12 @@ export function buildStoredMissionStops(args: {
     return args.waypoints.filter((s) => String(s.location || "").trim());
   }
   if (args.tripShape === TRIP_SHAPES.ROUND_TRIP) {
-    return [...args.waypoints, returnStop];
+    // With no stops the destination stays on missions.destination only (unchanged).
+    // With stops, the destination is stored between the stops and the return leg so
+    // the stored order is the driving order and a trip created from the mission
+    // carries the whole itinerary: stops, destination, back to the origin.
+    const stops = args.waypoints.filter((s) => String(s.location || "").trim());
+    return stops.length > 0 ? [...stops, destStop, returnStop] : [returnStop];
   }
   return [...args.waypoints, destStop];
 }

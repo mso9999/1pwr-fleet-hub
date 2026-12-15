@@ -191,8 +191,8 @@ export async function notifyMissionApproversOfSubmission(
   const baseUrl = (process.env.FLEET_PUBLIC_BASE_URL || "https://fm.1pwrafrica.com").replace(/\/$/, "");
   const reviewUrl = `${baseUrl}/vehicle-requests?mission=${encodeURIComponent(missionId)}`;
   const stopRows = db
-    .prepare("SELECT location, stop_order FROM mission_stops WHERE mission_id = ? ORDER BY stop_order")
-    .all(missionId) as Array<{ location: string; stop_order: number }>;
+    .prepare("SELECT location, stop_order, notes FROM mission_stops WHERE mission_id = ? ORDER BY stop_order")
+    .all(missionId) as Array<{ location: string; stop_order: number; notes: string | null }>;
   const route = formatMissionRouteSummary({
     departureLocation: mission.departure_location,
     destination: mission.destination,

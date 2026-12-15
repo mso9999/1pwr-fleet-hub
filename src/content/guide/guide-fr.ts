@@ -354,8 +354,12 @@ export const guideFr: GuideContent = {
           ],
           [
             "Le formulaire de mission affiche une carte. Cherchez un site pour l’origine et la destination, ou cliquez sur la carte pour poser une épingle. Un ",
+            B("Une seule mission peut couvrir plusieurs sites"),
+            " : appuyez sur ",
+            B("+ Add stop"),
+            " pour chaque site supplémentaire, dans l’ordre où vous les parcourrez. Par exemple, pour passer par MAT, puis MAS, puis LSB et revenir : choisissez LSB comme destination, ajoutez MAT et MAS comme arrêts, et cochez ",
             B("aller-retour"),
-            " revient à l’origine. Les autres trajets peuvent ajouter des arrêts entre les deux. La ligne et la distance se dessinent pendant la saisie, et la même carte apparaît sur la mission en attente et sur les missions approuvées. Un site sans GPS est nommé sous la carte ; renseignez-le dans Admin pour que l’épingle rejoigne la ligne.",
+            " pour que le véhicule revienne à l’origine à la fin. Les arrêts fonctionnent avec ou sans aller-retour. Ne créez pas une mission par site. La ligne, la distance et l’estimation de carburant incluent tous les arrêts et le retour, et se mettent à jour pendant la saisie. La même carte apparaît sur la mission en attente et sur les missions approuvées, et le trajet créé à partir de la mission reprend les mêmes arrêts. Un site sans GPS est nommé sous la carte ; renseignez-le dans Admin pour que l’épingle rejoigne la ligne.",
           ],
           [
             "Après ",

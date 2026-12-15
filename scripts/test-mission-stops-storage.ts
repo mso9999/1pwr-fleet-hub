@@ -21,6 +21,22 @@ assert.equal(
   "destination must not be duplicated as a stop when stored on missions.destination"
 );
 
+const roundWithStops = buildStoredMissionStops({
+  tripShape: TRIP_SHAPES.ROUND_TRIP,
+  originLabel: "HQ",
+  destination: "LSB",
+  waypoints: [
+    { location: "MAT", loadOut: "", loadIn: "", notes: "" },
+    { location: "MAS", loadOut: "", loadIn: "", notes: "" },
+  ],
+});
+assert.deepEqual(
+  roundWithStops.map((s) => s.location),
+  ["MAT", "MAS", "LSB", "HQ"],
+  "round trip with stops: stops, destination, then the return leg"
+);
+assert.equal(roundWithStops[3]?.notes, "Return leg");
+
 const multi = buildStoredMissionStops({
   tripShape: TRIP_SHAPES.MULTI_STOP,
   originLabel: "HQ",

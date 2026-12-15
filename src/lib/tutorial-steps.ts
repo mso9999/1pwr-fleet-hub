@@ -540,7 +540,7 @@ const VEHICLE_REQUEST_STEPS: TutorialStep[] = [
     target: "tutorial-vr-route-estimate",
     title: "3. Route map and fuel",
     body:
-      "Search a site for the origin and the destination, or click the map to drop a pin. Tick round trip to return to the origin; otherwise add stops between them. The road line and distance update as you edit. The same map is on the mission after you submit. A site with no GPS is named under the map until an admin sets coordinates. Fuel still uses that distance and the vehicle’s consumption.",
+      "Search a site for the origin and the destination, or click the map to drop a pin. One mission can cover several sites: press + Add stop for each extra site, in the order you will drive them (for example MAT, then MAS, with LSB as the destination). Tick round trip to drive back to the origin at the end; stops work with or without it. The road line, distance and fuel estimate include every stop and the way back, and update as you edit. The same map is on the mission after you submit. A site with no GPS is named under the map until an admin sets coordinates. Fuel still uses that distance and the vehicle’s consumption.",
     suggestion: "Pick HQ as the origin and a site as the destination to see the line.",
   },
   {

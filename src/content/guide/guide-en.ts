@@ -342,8 +342,12 @@ export const guideEn: GuideContent = {
           ],
           [
             "The mission form has a map. Search a site for the origin and the destination, or click the map to drop a pin. A ",
+            B("One mission can cover several sites"),
+            ": press ",
+            B("+ Add stop"),
+            " for each extra site, in the order you will drive them. For example, to visit MAT, then MAS, then LSB and come back, set the destination to LSB, add MAT and MAS as stops, and tick ",
             B("round trip"),
-            " returns to the origin. Any other trip can add stops between them. The road line and distance draw as you edit, and the same map appears on the pending and approved mission. A site with no GPS is named under the map; set it in Admin so that pin can join the line.",
+            " so the vehicle returns to the origin at the end. Stops work with or without round trip. Do not file a separate mission for each site. The road line, the distance and the fuel estimate include every stop and the way back, and they update as you edit. The same map appears on the pending and approved mission, and the trip created from the mission carries the same stops. A site with no GPS is named under the map; set it in Admin so that pin can join the line.",
           ],
           [
             "After a vehicle is ",
