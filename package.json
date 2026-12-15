@@ -52,7 +52,8 @@
     "test:request-tiles": "tsx scripts/test-request-tiles.tsx",
     "test:human-refs": "tsx scripts/test-human-refs.ts",
     "test:human-refs-backfill": "tsx scripts/test-human-refs-backfill.ts",
-    "test:tile-next-action": "tsx scripts/test-tile-next-action.ts"
+    "test:tile-next-action": "tsx scripts/test-tile-next-action.ts",
+    "test:trip-permissions": "tsx scripts/test-trip-permissions.ts"
   },
   "dependencies": {
     "@types/leaflet": "^1.9.21",

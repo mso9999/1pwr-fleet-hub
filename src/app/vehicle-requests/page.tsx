@@ -316,6 +316,10 @@ interface PlannedMissionRow {
   mission_type?: string;
   ref?: string | null;
   viewer_is_trip_driver?: number | boolean | null;
+  trip_driver_id?: string | null;
+  designated_driver_register_ids?: string[] | null;
+  viewer_hr_employee_ids?: string[] | null;
+  viewer_driver_register_ids?: string[] | null;
   created_by_name?: string;
   created_at?: string;
   approved_by_name?: string;
@@ -1609,7 +1613,7 @@ export default function VehicleRequestsPage() {
     return nextActionFor(
       { ...m, viewer_is_trip_driver: !!m.viewer_is_trip_driver },
       key,
-      user ? { id: user.id, role: user.role } : null,
+      user ? { id: user.id, role: user.role, email: user.email, name: user.name } : null,
       nextPerms,
       todayYmd
     );

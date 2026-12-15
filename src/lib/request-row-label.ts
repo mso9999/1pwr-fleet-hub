@@ -20,7 +20,6 @@ export type RowStatusKey =
   | "rejected"
   | "withdrawn"
   | "requested"
-  | "approved"
   | "assigned"
   | "completed"
   | "cancelled"
@@ -33,7 +32,7 @@ export type RowStatusMission = TileMission & {
 };
 
 /** True for a trip that has left and not been checked in (the existing next-owner `in_progress` state). */
-export function isTripOut(m: Pick<RowStatusMission, "trip_departed_at" | "trip_checkin_at">): boolean {
+function isTripOut(m: Pick<RowStatusMission, "trip_departed_at" | "trip_checkin_at">): boolean {
   return !!String(m.trip_departed_at || "").trim() && !String(m.trip_checkin_at || "").trim();
 }
 

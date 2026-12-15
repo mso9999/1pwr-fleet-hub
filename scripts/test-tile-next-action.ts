@@ -17,11 +17,12 @@ import {
   type NextActionUser,
 } from "../src/lib/request-next-action";
 import { logisticsStatusKey, missionStatusKey } from "../src/lib/request-row-label";
+import { canCreateTripForMission, canStartTrip } from "../src/lib/trip-permissions";
 import type { RequestTileKey } from "../src/lib/request-tiles";
 
 const TODAY = "2026-12-15";
 
-type Persona = { name: string; user: NextActionUser; perms: NextActionPerms; driverOfTrip?: boolean };
+type Persona = { name: string; user: NextActionUser; perms: NextActionPerms; driverOfTrip?: boolean; hrIds?: string[] };
 
 const CREATOR_ID = "u-requestor";
 const personas: Record<string, Persona> = {
@@ -34,6 +35,13 @@ const personas: Record<string, Persona> = {
   },
   driver: { name: "driver (not creator)", user: { id: "u-driver", role: "driver" }, perms: {}, driverOfTrip: true },
   plain: { name: "plain staff", user: { id: "u-plain", role: "employee" }, perms: {} },
+  passenger: {
+    name: "passenger (HR id on the manifest)",
+    user: { id: "u-pax", role: "employee", name: "Pat Senger" },
+    perms: {},
+    hrIds: ["EMP-77"],
+  },
+  namePassenger: { name: "passenger (name only)", user: { id: "u-pax2", role: "employee", name: "Néo  Khumalo" }, perms: {} },
   countryLead: {
     name: "country fleet lead",
     user: { id: "u-country", role: "fleet_lead" },
@@ -59,13 +67,31 @@ const base: NextActionItem = {
   created_by_name: "Req Uestor",
   transport_mode: "company_vehicle",
   return_date: "2026-12-20",
+  passengers: "Neo Khumalo, Someone Else",
+  personnel_manifest: JSON.stringify([
+    { employee_id: "EMP-77", name: "Patricia Senger-Different", department: null, country: null },
+    { employee_id: "EMP-90", name: "Other Person", department: null, country: null },
+  ]),
+  trip_driver_id: "drv-1",
+  designated_driver_register_ids: ["drv-1"],
 };
 const withTrip = { ...base, trip_id: "t1" };
 const withVehicle = { ...withTrip, assigned_vehicle_id: "veh-1", assigned_vehicle_code: "LS-12" };
 const departed = { ...withVehicle, trip_departed_at: "2026-12-14T08:00:00Z" };
 
 function act(item: NextActionItem, tile: RequestTileKey, p: Persona): NextAction {
-  return nextActionFor({ ...item, viewer_is_trip_driver: !!p.driverOfTrip }, tile, p.user, p.perms, TODAY);
+  return nextActionFor(
+    {
+      ...item,
+      viewer_is_trip_driver: !!p.driverOfTrip,
+      viewer_hr_employee_ids: p.hrIds ?? [],
+      viewer_driver_register_ids: p.driverOfTrip ? ["drv-1"] : [],
+    },
+    tile,
+    p.user,
+    p.perms,
+    TODAY
+  );
 }
 
 function expectButton(a: NextAction, kind: NextAction["kind"], why: string): void {
@@ -109,7 +135,9 @@ function expectWaiting(a: NextAction, role: string, why: string): void {
   expectButton(act(base, "awaiting_trip", personas.fleetMgmt), "create_trip", "fleet management");
   expectButton(act(base, "awaiting_trip", personas.superadmin), "create_trip", "superadmin");
   expectWaiting(act(base, "awaiting_trip", personas.plain), "requestor", "plain staff");
-  expectWaiting(act(base, "awaiting_trip", personas.driver), "requestor", "driver who is not creator");
+  expectButton(act(base, "awaiting_trip", personas.driver), "create_trip", "designated driver who is not the creator (TIM N7)");
+  expectButton(act(base, "awaiting_trip", personas.passenger), "create_trip", "passenger matched on HR employee id");
+  expectButton(act(base, "awaiting_trip", personas.namePassenger), "create_trip", "passenger matched on normalized name (best effort)");
   expectWaiting(act(base, "awaiting_trip", personas.approver), "requestor", "approver");
 }
 
@@ -132,6 +160,8 @@ function expectWaiting(a: NextAction, role: string, why: string): void {
     assert.notEqual(a.kind, "check_in", "never Check in before departure");
   }
   expectWaiting(act(withVehicle, "active", personas.plain), "driver", "plain staff cannot start");
+  expectWaiting(act(withVehicle, "active", personas.passenger), "driver", "passengers cannot start the trip");
+  expectWaiting(act(withVehicle, "active", personas.namePassenger), "driver", "name-matched passengers cannot start the trip");
 
   // departed, not checked in: Check in = fleet management or the trip's driver (PR #18 canCheckInTrip)
   for (const p of [personas.driver, personas.fleetMgmt, personas.countryLead, personas.superadmin]) {
@@ -246,6 +276,35 @@ function expectWaiting(a: NextAction, role: string, why: string): void {
   for (const a of [start, wait, alloc]) {
     for (const loc of ["en", "fr"] as const) assert.doesNotMatch(html(a, loc, () => undefined), /MISSING:/);
   }
+}
+
+// ---- UI and server agree: tile buttons give exactly what the shared trip-permissions helper (used by the routes) gives
+{
+  let cells = 0;
+  for (const p of Object.values(personas)) {
+    for (const driver of [false, true]) {
+      const persona = { ...p, driverOfTrip: driver };
+      const actor = {
+        id: p.user!.id,
+        email: p.user!.email,
+        name: p.user!.name,
+        role: p.user!.role,
+        hrEmployeeIds: p.hrIds ?? [],
+        driverRegisterIds: driver ? ["drv-1"] : [],
+      };
+      const tripFacts = { driver_id: "drv-1" };
+      const tileCreate = act(base, "awaiting_trip", persona);
+      assert.equal(tileCreate.allowed, canCreateTripForMission(actor, base), `create ${p.name} driver=${driver}`);
+      const tileStart = act(withVehicle, "active", persona);
+      assert.equal(
+        tileStart.allowed && tileStart.kind === "start_trip",
+        canStartTrip(actor, tripFacts, base),
+        `start ${p.name} driver=${driver}`
+      );
+      cells += 2;
+    }
+  }
+  assert.ok(cells >= 30);
 }
 
 console.log("tile next-action tests passed");
