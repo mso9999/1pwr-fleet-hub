@@ -66,19 +66,22 @@ const snapshot = (db: Database.Database) =>
     db.prepare("SELECT kind, cc, last_seq FROM human_ref_counters ORDER BY kind, cc").all(),
   ]);
 
+type MRow = { id: string; organization_id: string; created_at: string; departure_location: string; destination: string };
+type TRow = { id: string; organization_id: string; checkout_at: string; departure_location: string; destination: string; mission_id: string | null };
+
 /** The pre-optimisation algorithm: one allocation per row, each rescanning the table for the max. */
 function naiveBackfill(db: Database.Database): void {
   const key = (t: string) => new Date(`${t.replace(" ", "T")}Z`).getTime();
   const by = <T extends { id: string }>(rows: T[], c: (r: T) => string) =>
     [...rows].sort((a, b) => key(c(a)) - key(c(b)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   db.transaction(() => {
-    const ms = db.prepare("SELECT id, organization_id, created_at, departure_location, destination FROM missions WHERE ref IS NULL").all() as any[];
+    const ms = db.prepare("SELECT id, organization_id, created_at, departure_location, destination FROM missions WHERE ref IS NULL").all() as MRow[];
     for (const r of by(ms, (x) => x.created_at)) {
-      const stops = (db.prepare("SELECT location FROM mission_stops WHERE mission_id = ? ORDER BY stop_order").all(r.id) as any[]).map((s) => s.location);
+      const stops = (db.prepare("SELECT location FROM mission_stops WHERE mission_id = ? ORDER BY stop_order").all(r.id) as Array<{ location: string }>).map((s) => s.location);
       const ref = allocateMissionRef(db, { organizationId: r.organization_id, createdAt: r.created_at, departureLocation: r.departure_location, destination: r.destination, stops });
       db.prepare("UPDATE missions SET ref = ? WHERE id = ?").run(ref, r.id);
     }
-    const ts = db.prepare("SELECT id, organization_id, checkout_at, departure_location, destination, mission_id FROM trips WHERE ref IS NULL").all() as any[];
+    const ts = db.prepare("SELECT id, organization_id, checkout_at, departure_location, destination, mission_id FROM trips WHERE ref IS NULL").all() as TRow[];
     for (const r of by(ts, (x) => x.checkout_at)) {
       const ref = allocateTripRef(db, { organizationId: r.organization_id, createdAt: r.checkout_at, departureLocation: r.departure_location, destination: r.destination, missionId: r.mission_id });
       db.prepare("UPDATE trips SET ref = ? WHERE id = ?").run(ref, r.id);
