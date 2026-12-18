@@ -75,6 +75,7 @@ async function main() {
         { vehicleId: "foreign", reason: "WO foreign-wo: verify USD conversion; rescue priority." },
       ] };
       assert.equal((await GET(new NextRequest(url))).status, 401);
+      assert.equal((await GET(new NextRequest(url + "&prompt=1", { headers }))).status, 401);
       assert.equal((await POST(new NextRequest(url, { method: "POST", body: JSON.stringify(body) }))).status, 401);
       const publish = (value: object) => POST(new NextRequest(url, { method: "POST", headers, body: JSON.stringify(value) }));
       assert.equal((await publish({ ...body, basis: "stale" })).status, 409);

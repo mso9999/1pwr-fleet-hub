@@ -861,6 +861,14 @@ export const guideEn: GuideContent = {
     subtitle: "Keeping the fleet maintained and jobs visible.",
     sections: [
       {
+        id: "recovery-triage",
+        title: "Recover down vehicles in Fleet Triage",
+        paragraphs: [
+          [L("/triage", "Fleet Triage"), ": ", "Choose your country. Start with the lowest documented repair cost or the current SITREP recommendation. Unknown cost is not zero. Follow the row links to create a work order, record diagnosis or cost, or review procurement. Open a new PR for a missing price only when no active request is linked."],
+          ["Fleet leads and Fleet managers see a short prompt at the dashboard after sign-in if their country has vehicles down. Not now closes the prompt for that sign-in without changing any record."],
+        ],
+      },
+      {
         id: "work-orders",
         title: "Work orders",
         paragraphs: [
