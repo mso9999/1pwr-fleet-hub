@@ -2,6 +2,8 @@
 
 Next.js fleet operations app (vehicles, trips, work orders, map, etc.).
 
+[Driver, mission and recovery quick guide](docs/FLEET_WORKFLOW_GUIDE.md)
+
 ## API documentation
 
 All API surfaces (Fleet Hub as provider and consumer) are documented under [`API/`](API/README.md) — start at [`API/README.md`](API/README.md) for the master index, auth schemes, env var reference, and per-integration contract docs.
