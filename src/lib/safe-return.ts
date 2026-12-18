@@ -20,7 +20,6 @@ export function safeReturnPath(raw: string | null | undefined): string {
   if (!raw || raw.length > 2048 || !raw.startsWith("/")) return DEFAULT_RETURN;
   const once = decodeOnce(raw);
   for (const form of [raw, once, decodeOnce(once)]) {
-    // eslint-disable-next-line no-control-regex
     if (form.startsWith("//") || form.includes("\\") || /[\u0000-\u001f\u007f]/.test(form)) {
       return DEFAULT_RETURN;
     }
