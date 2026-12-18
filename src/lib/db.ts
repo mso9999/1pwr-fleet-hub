@@ -2280,6 +2280,17 @@ function createPhase1Tables(db: Database.Database): void {
     -- CREATE TABLE IF NOT EXISTS is a no-op on existing tables, so the column is added
     -- by ALTER there, and an unguarded index here would throw "no such column: trip_id".
 
+    CREATE TABLE IF NOT EXISTS fleet_recovery_reviews (
+      organization_id TEXT NOT NULL REFERENCES organizations(id),
+      sitrep_reference TEXT NOT NULL,
+      basis TEXT NOT NULL,
+      adjustments TEXT NOT NULL,
+      reviewed_at TEXT NOT NULL,
+      PRIMARY KEY (organization_id, sitrep_reference)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fleet_recovery_reviews_recent
+      ON fleet_recovery_reviews(organization_id, reviewed_at DESC);
+
     CREATE TABLE IF NOT EXISTS pr_cost_cache (
       id TEXT PRIMARY KEY,
       work_order_id TEXT DEFAULT NULL,
