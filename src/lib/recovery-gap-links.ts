@@ -5,6 +5,7 @@ export type RecoveryGapAction =
   | { label: string; kind: "workOrder"; workOrderId: string; section: WorkOrderSection; partId?: string }
   | { label: string; kind: "createWorkOrder"; vehicleId: string }
   | { label: string; kind: "vehicle"; vehicleId: string }
+  | { label: string; kind: "createPurchaseRequest"; workOrderId: string }
   | { label: string; kind: "purchaseRequest"; prNumber: string; recordUrl?: string };
 
 export function parseWorkOrderSection(value: string | null): WorkOrderSection | null {
@@ -33,6 +34,8 @@ export function recoveryGapHref(action: RecoveryGapAction): string {
       return `/work-orders?${new URLSearchParams({ new: "1", vehicleId: action.vehicleId })}`;
     case "vehicle":
       return `/vehicles/${encodeURIComponent(action.vehicleId)}`;
+    case "createPurchaseRequest":
+      return `https://pr.1pwrafrica.com/pr/new?${new URLSearchParams({ fleetWorkOrderId: action.workOrderId })}`;
     case "purchaseRequest":
       return procurementRecordUrl(action.recordUrl) || "https://pr.1pwrafrica.com/pr/list";
   }

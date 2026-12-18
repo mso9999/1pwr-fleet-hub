@@ -43,13 +43,17 @@ export function buildRecoveryRow(
     const stage = norm(order.status);
     const ref = order.number || order.title || order.id;
     const eligible = procurement.filter((p) => !excludedProcurement.has(norm(p.status)));
+    const existingPr = (p: Procurement): RecoveryGapAction[] => {
+      if (!p.prNumber) return [];
+      const recordUrl = procurementRecordUrl(p.prUrl);
+      return [{ kind: "purchaseRequest", prNumber: p.prNumber, recordUrl,
+        label: recordUrl ? `Open ${p.prNumber} in PR` : `Find ${p.prNumber} in PR` }];
+    };
+    const requestPrice: RecoveryGapAction[] = eligible.length > 0
+      ? [...eligible.flatMap(existingPr), wo(order.id, "procurement", "Review the existing PR/PO before creating another")]
+      : [{ kind: "createPurchaseRequest", workOrderId: order.id, label: "Open a new PR" }];
     for (const p of eligible) {
-      const actions: RecoveryGapAction[] = [wo(order.id, "procurement", `Review PR/PO links · ${ref}`)];
-      if (p.prNumber) {
-        const recordUrl = procurementRecordUrl(p.prUrl);
-        actions.unshift({ kind: "purchaseRequest", prNumber: p.prNumber, recordUrl,
-          label: recordUrl ? `Open ${p.prNumber} in PR` : `Find ${p.prNumber} in PR` });
-      }
+      const actions = [...existingPr(p), wo(order.id, "procurement", `Review PR/PO links · ${ref}`)];
       if (!validAmount(p.amount)) gap(`${p.ref}: amount missing.`, ...actions);
       else if (p.currency !== currency) gap(`${p.ref}: ${p.currency || "currency unknown"}; confirm a ${currency} amount.`, ...actions);
       else {
@@ -66,7 +70,7 @@ export function buildRecoveryRow(
     const outstanding = parts.filter((p) => norm(p.status) !== "received");
     const unpriced = outstanding.filter((p) => !validAmount(p.unitCost) || !validAmount(p.quantity));
     if (unpriced.length) {
-      gap(`${ref}: one or more outstanding parts have no price or quantity.`,
+      gap(`${ref}: one or more outstanding parts have no price or quantity.`, ...requestPrice,
         ...unpriced.map((p, index) => wo(order.id, "parts", unpriced.length === 1 ? "Edit part cost" : `Edit unpriced part ${index + 1}`, p.id)));
     }
     if (eligible.length && outstanding.some((p) => validAmount(p.unitCost))) {
@@ -77,9 +81,9 @@ export function buildRecoveryRow(
       const estimate = outstanding.reduce((sum, p) => validAmount(p.unitCost) && validAmount(p.quantity) ? sum + p.quantity * p.unitCost! : sum, 0);
       if (estimate > 0 && order.currency === currency) counted.set(`parts:${order.id}`, estimate);
       else if (estimate > 0) gap(`${ref}: WO parts are in ${order.currency}, not ${currency}.`, wo(order.id, "parts", "Review work order currency"));
-      else gap(`${ref}: no usable cost for open work.`, wo(order.id, "parts", "Add or price parts"), wo(order.id, "procurement", "Link a PR or quote"));
+      else gap(`${ref}: no usable cost for open work.`, ...requestPrice, wo(order.id, "procurement", "Link an existing PR or quote"));
     }
-    if (["3rdparty", "third-party"].includes(norm(order.location)) && !eligible.length) gap(`${ref}: external repair quote is missing.`, wo(order.id, "procurement", "Link the repair quote"));
+    if (["3rdparty", "third-party"].includes(norm(order.location)) && !eligible.length) gap(`${ref}: external repair quote is missing.`, ...requestPrice, wo(order.id, "procurement", "Link an existing repair quote"));
     if (stage === "submitted") gap(`${ref}: work scope is not yet confirmed.`, wo(order.id, "diagnosis", "Review diagnosis"), wo(order.id, "status", "Confirm work order status"));
     return { ...order, procurement };
   });

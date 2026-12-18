@@ -38,10 +38,19 @@ async function main() {
       db.prepare(`INSERT INTO parts (id, work_order_id, description, quantity, unit_cost)
         VALUES ('unknown-belt','unknown-wo','Belt',1,NULL)`).run();
       db.prepare("UPDATE work_orders SET status = 'submitted' WHERE id = 'unknown-wo'").run();
+      db.prepare(`INSERT INTO parts (id,work_order_id,description,quantity,unit_cost)
+        VALUES ('awaiting-small','small-wo','Unpriced part',1,NULL)`).run();
+      const linkedQueue = loadRecovery(db, ls)!;
+      const smallGaps = linkedQueue.rows.find((row) => row.id === "small")!.gapActions;
+      assert.equal(Object.values(smallGaps).flat().some((action) => action.kind === "createPurchaseRequest"), false);
+      db.prepare("DELETE FROM parts WHERE id='awaiting-small'").run();
       const q = loadRecovery(db, ls)!;
       const unknown = q.rows.find((row) => row.id === "unknown")!;
       const partActions = Object.entries(unknown.gapActions).find(([gap]) => gap.includes("no price or quantity"))?.[1];
-      assert.deepEqual(partActions?.map(recoveryGapHref), ["/work-orders?open=unknown-wo&section=parts&part=unknown-belt"]);
+      assert.deepEqual(partActions?.map(recoveryGapHref), [
+        "https://pr.1pwrafrica.com/pr/new?fleetWorkOrderId=unknown-wo",
+        "/work-orders?open=unknown-wo&section=parts&part=unknown-belt",
+      ]);
       const scopeLinks = Object.entries(unknown.gapActions).find(([gap]) => gap.includes("scope is not"))?.[1];
       assert.deepEqual(scopeLinks?.map(recoveryGapHref), ["/work-orders?open=unknown-wo&section=diagnosis", "/work-orders?open=unknown-wo&section=status"]);
       const foreign = q.rows.find((row) => row.id === "foreign")!;
