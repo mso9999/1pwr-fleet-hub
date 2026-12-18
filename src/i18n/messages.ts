@@ -166,6 +166,19 @@ const en = {
     },
   },
   ehsOperator: {
+    registerSearch: {
+      jump: "Find a driver already on the register",
+      label: "Search approved-driver register",
+      help: "Find an existing record in the selected organization. This does not search the HR directory.",
+      placeholder: "Name, email, or HR employee ID",
+      clear: "Clear register search",
+      count: "Showing {matched} of {total} records",
+      total: "Register records: {total}",
+      loading: "Loading register…",
+      empty: "No drivers on this register yet.",
+      emptyEditable: "No drivers on this register yet. Use the HR loader or the manual form above to add one.",
+      noMatches: "No register records match. Try part of the name, email, or HR employee ID.",
+    },
     groups: {
       driving: "Driving",
       plant: "Plant and heavy equipment",
@@ -426,6 +439,19 @@ const fr: MessageTree = {
     },
   },
   ehsOperator: {
+    registerSearch: {
+      jump: "Rechercher un conducteur déjà inscrit",
+      label: "Rechercher dans le registre des conducteurs agréés",
+      help: "Recherchez une fiche existante dans l’organisation sélectionnée. Cette recherche n’inclut pas l’annuaire RH.",
+      placeholder: "Nom, adresse e-mail ou matricule RH",
+      clear: "Effacer la recherche dans le registre",
+      count: "Résultats : {matched} sur {total}",
+      total: "Fiches dans le registre : {total}",
+      loading: "Chargement du registre…",
+      empty: "Aucun conducteur inscrit dans ce registre.",
+      emptyEditable: "Aucun conducteur inscrit. Utilisez l’annuaire RH ou le formulaire ci-dessus pour en ajouter un.",
+      noMatches: "Aucune fiche ne correspond. Essayez une partie du nom, de l’adresse e-mail ou du matricule RH.",
+    },
     groups: {
       driving: "Conduite",
       plant: "Engins et équipements lourds",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +29,7 @@ import {
   type OperatorGrant,
 } from "@/lib/ehs-operator-categories";
 import { useLocaleContext } from "@/i18n/locale-context";
+import { EhsRegisterLookup } from "@/components/EhsRegisterLookup";
 
 interface HrEmp {
   id: number;
@@ -93,12 +94,17 @@ interface OperatorRecord {
 
 export default function EhsApprovedDriversPage(): React.ReactElement {
   const { organizationId, user } = useAuth();
+  const { t } = useLocaleContext();
   const canView = user && canViewEhsApprovedDriversRegister(user.role, user.department);
   const canEdit = user && canManageEhsApprovedDrivers(user.role, user.department);
 
   const [operators, setOperators] = useState<OperatorRecord[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [registerOrg, setRegisterOrg] = useState("");
+  const [registerSearch, setRegisterSearch] = useState("");
+  const activeRegisterOrg = useRef("");
+  const loadSequence = useRef(0);
 
   const [hrEmployees, setHrEmployees] = useState<HrEmp[]>([]);
   const [countryFilter, setCountryFilter] = useState("");
@@ -109,7 +115,8 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
   const [adding, setAdding] = useState(false);
 
   const loadOperators = useCallback(async () => {
-    if (!canView) return;
+    if (!canView || activeRegisterOrg.current !== organizationId) return;
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -118,6 +125,8 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
         { headers: await jsonHeadersWithBearer() }
       );
       const data = (await res.json()) as { drivers?: OperatorRecord[]; error?: string };
+      if (sequence !== loadSequence.current) return;
+      setRegisterOrg(organizationId);
       if (!res.ok) {
         setLoadError(data.error || "Could not load register");
         setOperators([]);
@@ -125,16 +134,27 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
       }
       setOperators(data.drivers ?? []);
     } catch {
+      if (sequence !== loadSequence.current) return;
+      setRegisterOrg(organizationId);
       setLoadError("Network error");
       setOperators([]);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, [canView, organizationId]);
 
   useEffect(() => {
+    activeRegisterOrg.current = organizationId;
     void loadOperators();
-  }, [loadOperators]);
+    return () => {
+      loadSequence.current += 1;
+      activeRegisterOrg.current = "";
+    };
+  }, [loadOperators, organizationId]);
+
+  useEffect(() => {
+    setRegisterSearch("");
+  }, [organizationId]);
 
   async function loadHr(): Promise<void> {
     setLoadingHr(true);
@@ -200,8 +220,8 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
   }, [hrEmployees, hrFilter]);
 
   const existingEmails = useMemo(
-    () => new Set(operators.map((d) => d.email.toLowerCase())),
-    [operators]
+    () => new Set(registerOrg === organizationId ? operators.map((d) => d.email.toLowerCase()) : []),
+    [operators, registerOrg, organizationId]
   );
 
   if (!user) {
@@ -234,6 +254,12 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
         </Link>
         <span className="text-zinc-500"> — required before you can be designated as a driver.</span>
       </p>
+
+      {canEdit && (
+        <a href="#ehs-register-search" className="inline-block text-sm font-medium text-blue-700 underline">
+          {t("ehsOperator.registerSearch.jump")}
+        </a>
+      )}
 
       {canEdit && (
         <Card data-tutorial="tutorial-ehs-hr-loader">
@@ -319,35 +345,27 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
         />
       )}
 
-      {loadError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{loadError}</div>
-      )}
-
-      {loading ? (
-        <p className="text-zinc-500">Loading…</p>
-      ) : operators.length === 0 ? (
-        <p className="text-zinc-500">
-          No operators on the register yet
-          {canEdit
-            ? " — use the HR loader or the manual-add form above."
-            : "."}
-        </p>
-      ) : (
-        <div className="space-y-4" data-tutorial="tutorial-ehs-drivers-list">
-          {operators.map((d, idx) => (
-            <OperatorCard
-              key={d.id}
-              operator={d}
-              canEdit={!!canEdit}
-              userName={user.name || user.email}
-              userId={user.id}
-              onSaved={loadOperators}
-              tutorialFirst={idx === 0}
-              defaultExpanded={idx === 0}
-            />
-          ))}
-        </div>
-      )}
+      <EhsRegisterLookup
+        rows={registerOrg === organizationId ? operators : []}
+        loading={registerOrg !== organizationId || loading}
+        error={registerOrg === organizationId ? loadError : null}
+        query={registerSearch}
+        onQueryChange={setRegisterSearch}
+        canEdit={!!canEdit}
+        t={t}
+        renderRow={(d, idx) => (
+          <OperatorCard
+            key={d.id}
+            operator={d}
+            canEdit={!!canEdit}
+            userName={user.name || user.email}
+            userId={user.id}
+            onSaved={loadOperators}
+            tutorialFirst={idx === 0}
+            defaultExpanded={idx === 0}
+          />
+        )}
+      />
     </div>
   );
 }
