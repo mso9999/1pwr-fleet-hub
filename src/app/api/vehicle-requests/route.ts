@@ -247,12 +247,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const insertWithDuplicateCheck = db.transaction((): InsertDecision => {
     const decision: InsertDecision = missionId
-      ? decideMissionRequestInsert(findOpenMissionRequests(db, missionId), resolution, separateReasonRaw)
+      ? decideMissionRequestInsert(findOpenMissionRequests(db, missionId), resolution, separateReasonRaw, {
+          id: String(body.replaceRequestId || ""),
+          actorId: user.id,
+          updatedAt: typeof body.replaceRequestUpdatedAt === "string" ? body.replaceRequestUpdatedAt : undefined,
+        })
       : { ok: true, supersedeIds: [], separateReason: null };
     if (!decision.ok) return decision;
-    if (decision.supersedeIds.length > 0) {
-      supersedeRequests(db, decision.supersedeIds, orgId, actorFrom(user), now);
-    }
     db.prepare(`
       INSERT INTO vehicle_requests (
         id, organization_id, mission_id, requested_by_id, requested_by_name, requested_for,
@@ -289,6 +290,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       now,
       now
     );
+    if (decision.supersedeIds.length > 0) {
+      supersedeRequests(db, decision.supersedeIds, orgId, actorFrom(user), now);
+    }
     return decision;
   });
 

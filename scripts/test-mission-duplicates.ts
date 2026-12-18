@@ -16,9 +16,9 @@ assert.equal(missionDateRangesOverlap("2026-10-19", "2026-10-20", "2026-10-19", 
 assert.equal(missionDateRangesOverlap("2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22"), false);
 
 const postRoute = fs.readFileSync(path.join(__dirname, "../src/app/api/missions/route.ts"), "utf8");
-assert.match(postRoute, /findSimilarActiveMissions/);
+assert.match(postRoute, /submitWithMissionDuplicateReview/);
 assert.match(postRoute, /createdByMe/);
-assert.match(postRoute, /similar_mission_exists/);
+assert.match(postRoute, /body.duplicateReview/);
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-mission-dup-"));
 process.env.DB_PATH = path.join(tmpDir, "test.db");
