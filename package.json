@@ -13,6 +13,7 @@
     "backfill:vehicle-status": "tsx scripts/backfill-vehicle-status-vs-wo.ts",
     "test:vehicle-check-context": "tsx scripts/test-vehicle-check-context.ts",
     "test:ehs-compliance": "tsx scripts/test-ehs-operator-compliance.ts",
+    "test:ehs-register-search": "tsx scripts/test-ehs-register-search.tsx",
     "test:fm-app-quiz": "tsx scripts/test-fm-app-quiz.ts",
     "test:fuel-calculator": "tsx scripts/test-fuel-calculator.ts",
     "test:fuel-request-gate": "tsx scripts/test-fuel-request-gate.ts",
