@@ -183,9 +183,13 @@ export function TripCheckoutForm({
   useEffect(() => {
     let cancelled = false;
     setMissionsLoading(true);
-    void fetch(
-      `/api/missions?org=${encodeURIComponent(organizationId)}&status=planned&approvalStatus=approved&tripCheckoutEligible=true`
-    )
+    void jsonHeadersWithBearer()
+      .then((headers) =>
+        fetch(
+          `/api/missions?org=${encodeURIComponent(organizationId)}&status=planned&approvalStatus=approved&tripCheckoutEligible=true`,
+          { headers }
+        )
+      )
       .then((r) => r.json())
       .then((d: unknown) => {
         if (!cancelled) {

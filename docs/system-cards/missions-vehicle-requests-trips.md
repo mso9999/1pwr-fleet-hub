@@ -53,7 +53,7 @@ Concise business rules implemented in Fleet Hub for planning missions, optional 
 |----------|------|
 | `POST /api/missions` | Authenticated user |
 | `PATCH /api/missions/[id]` | Approvers (`approve` / `reject`); management arbitration (`defer` / `cancel_capacity` / `reactivate`); field updates per permissions |
-| `GET /api/missions` | Query `approvalStatus`, `status`; includes `assigned_vehicle_code` via join |
+| `GET /api/missions` | Signed-in Fleet user (401 otherwise). Query `org`, `approvalStatus`, `status`; includes `assigned_vehicle_code` via join. Does not purge drafts (nightly `POST /api/sync/cleanup-drafts` does). `GET /api/missions/[id]` and `GET /api/missions/[id]/transport-mode-change` also require sign-in. |
 | `POST /api/missions/[id]/reserve-vehicle` | Fleet lead / superadmin; overlap + status rules |
 | `GET /api/missions/[id]/reserve-candidates` | Fleet lead / superadmin |
 | `GET /api/missions/arbitration-queue` | Management arbitration cohort only |

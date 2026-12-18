@@ -91,12 +91,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
+  // Mission rows carry personnel manifests: every read requires a signed-in Fleet user.
+  // Stale drafts are purged by POST /api/sync/cleanup-drafts (nightly), not on reads.
   const user = await getVerifiedFleetUser(request);
-  db.prepare(
-    `DELETE FROM missions
-     WHERE lower(COALESCE(approval_status, '')) = 'draft'
-       AND datetime(created_at) <= datetime('now', '-30 days')`
-  ).run();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const status = request.nextUrl.searchParams.get("status") ?? "planned";
   const approvalStatus = request.nextUrl.searchParams.get("approvalStatus");

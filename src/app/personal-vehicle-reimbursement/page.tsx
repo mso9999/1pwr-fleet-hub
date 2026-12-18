@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { MediaUpload } from "@/components/MediaUpload";
 import { useAuth } from "@/lib/auth-context";
+import { jsonHeadersWithBearer } from "@/lib/client-bearer";
 import { MEDIA_CATEGORY } from "@/types";
 import { PVR_VEHICLE_AVAILABILITY_OVERRIDE_MIN_CHARS } from "@/lib/pvr-approval-rules";
 
@@ -128,9 +129,10 @@ export default function PersonalVehicleReimbursementPage(): React.ReactElement {
       return;
     }
     let cancelled = false;
-    fetch(
-      `/api/missions?org=${encodeURIComponent(organizationId)}&status=all&approvalStatus=approved`
-    )
+    jsonHeadersWithBearer()
+      .then((headers) =>
+        fetch(`/api/missions?org=${encodeURIComponent(organizationId)}&status=all&approvalStatus=approved`, { headers })
+      )
       .then((r) => r.json())
       .then((rows) => {
         if (cancelled) return;
