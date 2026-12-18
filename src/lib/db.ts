@@ -1949,6 +1949,7 @@ function migrateDriverVehicleChecksSchema(db: Database.Database): void {
     ["equip_tool_pliers", "INTEGER NOT NULL DEFAULT 1"],
     ["equip_tool_tow_straps", "INTEGER NOT NULL DEFAULT 1"],
     ["equip_tool_inverter", "INTEGER NOT NULL DEFAULT 1"],
+    ["office_toolkit_status", "TEXT DEFAULT NULL"],
     ["has_exceptions", "INTEGER NOT NULL DEFAULT 0"],
     ["exception_items", "TEXT NOT NULL DEFAULT '[]'"],
     ["exception_approved", "INTEGER NOT NULL DEFAULT 0"],
@@ -2175,6 +2176,7 @@ function createPhase1Tables(db: Database.Database): void {
       equip_tool_pliers INTEGER NOT NULL DEFAULT 1,
       equip_tool_tow_straps INTEGER NOT NULL DEFAULT 1,
       equip_tool_inverter INTEGER NOT NULL DEFAULT 1,
+      office_toolkit_status TEXT DEFAULT NULL,
 
       -- Exception workflow
       has_exceptions INTEGER NOT NULL DEFAULT 0,
