@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { updateWorkOrderPartPricing } from "../src/lib/work-order-part-pricing";
+import { parseWorkOrderSection, procurementRecordUrl, recoveryGapHref } from "../src/lib/recovery-gap-links";
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(process.cwd(), ".recovery-test-"));
@@ -33,7 +35,24 @@ async function main() {
       vehicle("borrowed", ls, zm); wo("borrowed-wo", "borrowed", ls); po("borrowed-pr", "borrowed-wo", 100);
       vehicle("bn"); db.prepare("UPDATE vehicles SET organization_id=? WHERE id='bn'").run(bj);
       wo("bn-wo", "bn", bj); po("bn-pr", "bn-wo", 20000, "XOF");
+      db.prepare(`INSERT INTO parts (id, work_order_id, description, quantity, unit_cost)
+        VALUES ('unknown-belt','unknown-wo','Belt',1,NULL)`).run();
+      db.prepare("UPDATE work_orders SET status = 'submitted' WHERE id = 'unknown-wo'").run();
       const q = loadRecovery(db, ls)!;
+      const unknown = q.rows.find((row) => row.id === "unknown")!;
+      const partActions = Object.entries(unknown.gapActions).find(([gap]) => gap.includes("no price or quantity"))?.[1];
+      assert.deepEqual(partActions?.map(recoveryGapHref), ["/work-orders?open=unknown-wo&section=parts&part=unknown-belt"]);
+      const scopeLinks = Object.entries(unknown.gapActions).find(([gap]) => gap.includes("scope is not"))?.[1];
+      assert.deepEqual(scopeLinks?.map(recoveryGapHref), ["/work-orders?open=unknown-wo&section=diagnosis", "/work-orders?open=unknown-wo&section=status"]);
+      const foreign = q.rows.find((row) => row.id === "foreign")!;
+      assert(foreign.gapActions[foreign.gaps[0]].map(recoveryGapHref).includes("https://pr.1pwrafrica.com/pr/list"));
+      const noOrder = q.rows.find((row) => row.id === "down-no-wo")!;
+      assert.equal(recoveryGapHref(noOrder.gapActions[noOrder.gaps[0]][0]), "/work-orders?new=1&vehicleId=down-no-wo");
+      assert.equal(procurementRecordUrl("https://pr.1pwrafrica.com/pr/ab123"), "https://pr.1pwrafrica.com/pr/ab123");
+      assert.equal(procurementRecordUrl("https://untrusted.example/pr/ab123"), undefined);
+      assert.equal(parseWorkOrderSection("parts"), "parts");
+      assert.equal(parseWorkOrderSection("https://not-an-fm-section.example"), null);
+      assert(q.rows.every((row) => row.gaps.every((gap) => row.gapActions[gap]?.length > 0)));
       assert.deepEqual(q.rows.filter((row) => row.estimate !== null).map((row) => [row.id,row.estimate]), [["small",90],["twowos",110]]);
       assert.equal(q.rows.find((row) => row.id === "foreign")?.estimate, null);
       assert.equal(q.rows.find((row) => row.id === "unknown")?.knownCost, null);
@@ -63,7 +82,17 @@ async function main() {
       assert.equal(view.review.current, false);
       assert.deepEqual(view.review.adjustments, []);
       assert.equal((await publish(body)).status, 409);
-      console.log("Recovery triage: country, secondment, evidence, deduplication, review, replay and freshness checks passed");
+      const actor = { id: "ls-fleet", role: "manager", department: "Fleet", organizationId: ls };
+      assert.equal(updateWorkOrderPartPricing(db, { ...actor, department: "Finance" }, "unknown-wo", "unknown-belt", 2, 65).status, 403);
+      assert.equal(updateWorkOrderPartPricing(db, { ...actor, organizationId: bj }, "unknown-wo", "unknown-belt", 2, 65).status, 403);
+      assert.equal(updateWorkOrderPartPricing(db, actor, "small-wo", "unknown-belt", 2, 65).status, 404);
+      assert.equal(updateWorkOrderPartPricing(db, actor, "unknown-wo", "unknown-belt", 2, 65).status, 200);
+      assert.deepEqual(db.prepare("SELECT quantity, unit_cost FROM parts WHERE id='unknown-belt'").get(), { quantity: 2, unit_cost: 65 });
+      assert.deepEqual(db.prepare("SELECT parts_cost, total_cost FROM work_orders WHERE id='unknown-wo'").get(), { parts_cost: 130, total_cost: 130 });
+      assert.equal(db.prepare("SELECT COUNT(*) FROM record_mutation_log WHERE entity_id='unknown-wo' AND action='update'").pluck().get(), 1);
+      db.prepare("UPDATE work_orders SET status='closed' WHERE id='unknown-wo'").run();
+      assert.equal(updateWorkOrderPartPricing(db, actor, "unknown-wo", "unknown-belt", 4, 80).status, 409);
+      console.log("Recovery triage: gap links, evidence, review freshness and authorized part pricing checks passed");
     } finally { db.close(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

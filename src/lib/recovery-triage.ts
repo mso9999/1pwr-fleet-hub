@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
+import { procurementRecordUrl, type RecoveryGapAction, type WorkOrderSection } from "@/lib/recovery-gap-links";
 import { vehicleOperableByOrgSql } from "@/lib/vehicle-org-scope";
 
 type Order = {
   id: string; number: string; currency: string; title: string; status: string;
   priority: string; location: string; diagnosis: string; startedAt: string;
 };
-type Part = { quantity: number; unitCost: number | null; status: string };
-type Procurement = { ref: string; amount: number; currency: string; status: string; syncedAt?: string };
+type Part = { id: string; quantity: number; unitCost: number | null; status: string };
+type Procurement = { ref: string; prNumber?: string; prUrl?: string; amount: number; currency: string; status: string; syncedAt?: string };
 type Vehicle = { id: string; code: string; status: string; location: string };
 export type RecoveryRow = Vehicle & {
-  knownCost: number | null; estimate: number | null; gaps: string[];
+  knownCost: number | null; estimate: number | null; gaps: string[]; gapActions: Record<string, RecoveryGapAction[]>;
   orders: (Order & { procurement: Procurement[] })[];
 };
 
@@ -24,48 +25,66 @@ export function buildRecoveryRow(
   work: (Order & { parts: Part[]; procurement: Procurement[] })[],
   now: Date,
 ): RecoveryRow {
-  const gaps = new Set<string>();
+  const gapActions: Record<string, RecoveryGapAction[]> = {};
+  const gap = (message: string, ...actions: RecoveryGapAction[]) => {
+    const before = gapActions[message] || [];
+    gapActions[message] = [...before, ...actions.filter((action) =>
+      !before.some((previous) => JSON.stringify(previous) === JSON.stringify(action)))];
+  };
+  const wo = (workOrderId: string, section: WorkOrderSection, label: string, partId?: string): RecoveryGapAction =>
+    ({ kind: "workOrder", workOrderId, section, label, ...(partId ? { partId } : {}) });
   const counted = new Map<string, number>();
-  if (!work.length) gaps.add("No open work order; confirm what is preventing return.");
-  if (vehicle.status === "diagnosis") gaps.add("Diagnosis not complete.");
+  if (!work.length) gap("No open work order; confirm what is preventing return.",
+    { kind: "createWorkOrder", vehicleId: vehicle.id, label: "Create work order" });
+  if (vehicle.status === "diagnosis") gap("Diagnosis not complete.",
+    ...work.map((order) => wo(order.id, "diagnosis", `Record diagnosis · ${order.number || order.title}`)),
+    { kind: "vehicle", vehicleId: vehicle.id, label: "Review vehicle status" });
   const orders = work.map(({ parts, procurement, ...order }) => {
     const stage = norm(order.status);
     const ref = order.number || order.title || order.id;
     const eligible = procurement.filter((p) => !excludedProcurement.has(norm(p.status)));
     for (const p of eligible) {
-      if (!validAmount(p.amount)) gaps.add(`${p.ref}: amount missing.`);
-      else if (p.currency !== currency) gaps.add(`${p.ref}: ${p.currency || "currency unknown"}; confirm a ${currency} amount.`);
+      const actions: RecoveryGapAction[] = [wo(order.id, "procurement", `Review PR/PO links · ${ref}`)];
+      if (p.prNumber) {
+        const recordUrl = procurementRecordUrl(p.prUrl);
+        actions.unshift({ kind: "purchaseRequest", prNumber: p.prNumber, recordUrl,
+          label: recordUrl ? `Open ${p.prNumber} in PR` : `Find ${p.prNumber} in PR` });
+      }
+      if (!validAmount(p.amount)) gap(`${p.ref}: amount missing.`, ...actions);
+      else if (p.currency !== currency) gap(`${p.ref}: ${p.currency || "currency unknown"}; confirm a ${currency} amount.`, ...actions);
       else {
         const key = p.ref.trim().toUpperCase();
         const previous = counted.get(key);
-        if (previous !== undefined && previous !== p.amount) gaps.add(`${p.ref}: conflicting amounts on linked records.`);
+        if (previous !== undefined && previous !== p.amount) gap(`${p.ref}: conflicting amounts on linked records.`, ...actions);
         counted.set(key, Math.max(previous || 0, p.amount));
       }
       if (p.syncedAt) {
         const parsed = Date.parse(p.syncedAt.includes("T") ? p.syncedAt : p.syncedAt.replace(" ", "T") + "Z");
-        if (!Number.isFinite(parsed) || now.getTime() - parsed > 2 * 86400000) gaps.add(`${p.ref}: PR sync older than 48 hours or unknown.`);
+        if (!Number.isFinite(parsed) || now.getTime() - parsed > 2 * 86400000) gap(`${p.ref}: PR sync older than 48 hours or unknown.`, ...actions);
       }
     }
     const outstanding = parts.filter((p) => norm(p.status) !== "received");
-    if (outstanding.some((p) => !validAmount(p.unitCost) || !validAmount(p.quantity))) {
-      gaps.add(`${ref}: one or more outstanding parts have no price or quantity.`);
+    const unpriced = outstanding.filter((p) => !validAmount(p.unitCost) || !validAmount(p.quantity));
+    if (unpriced.length) {
+      gap(`${ref}: one or more outstanding parts have no price or quantity.`,
+        ...unpriced.map((p, index) => wo(order.id, "parts", unpriced.length === 1 ? "Edit part cost" : `Edit unpriced part ${index + 1}`, p.id)));
     }
     if (eligible.length && outstanding.some((p) => validAmount(p.unitCost))) {
       // WO parts and purchase requests do not have a line-by-line coverage mapping.
-      gaps.add(`${ref}: verify which outstanding parts the linked procurement covers.`);
+      gap(`${ref}: verify which outstanding parts the linked procurement covers.`, wo(order.id, "parts", "Review outstanding parts"), wo(order.id, "procurement", "Review linked procurement"));
     }
     if (!eligible.length) {
       const estimate = outstanding.reduce((sum, p) => validAmount(p.unitCost) && validAmount(p.quantity) ? sum + p.quantity * p.unitCost! : sum, 0);
       if (estimate > 0 && order.currency === currency) counted.set(`parts:${order.id}`, estimate);
-      else if (estimate > 0) gaps.add(`${ref}: WO parts are in ${order.currency}, not ${currency}.`);
-      else gaps.add(`${ref}: no usable cost for open work.`);
+      else if (estimate > 0) gap(`${ref}: WO parts are in ${order.currency}, not ${currency}.`, wo(order.id, "parts", "Review work order currency"));
+      else gap(`${ref}: no usable cost for open work.`, wo(order.id, "parts", "Add or price parts"), wo(order.id, "procurement", "Link a PR or quote"));
     }
-    if (["3rdparty", "third-party"].includes(norm(order.location)) && !eligible.length) gaps.add(`${ref}: external repair quote is missing.`);
-    if (stage === "submitted") gaps.add(`${ref}: work scope is not yet confirmed.`);
+    if (["3rdparty", "third-party"].includes(norm(order.location)) && !eligible.length) gap(`${ref}: external repair quote is missing.`, wo(order.id, "procurement", "Link the repair quote"));
+    if (stage === "submitted") gap(`${ref}: work scope is not yet confirmed.`, wo(order.id, "diagnosis", "Review diagnosis"), wo(order.id, "status", "Confirm work order status"));
     return { ...order, procurement };
   });
   const knownCost = counted.size ? add([...counted.values()].reduce((sum, amount) => sum + amount, 0)) : null;
-  return { ...vehicle, knownCost, estimate: gaps.size === 0 ? knownCost : null, gaps: [...gaps], orders };
+  return { ...vehicle, knownCost, estimate: Object.keys(gapActions).length === 0 ? knownCost : null, gaps: Object.keys(gapActions), gapActions, orders };
 }
 
 export function compareRecovery(a: RecoveryRow, b: RecoveryRow): number {
@@ -86,20 +105,20 @@ export function loadRecovery(db: Database.Database, orgId: string, now = new Dat
     wo.downtime_start AS startedAt FROM work_orders wo JOIN organizations o ON o.id=wo.organization_id
     WHERE wo.vehicle_id = ? AND wo.status NOT IN ('completed','validated','closed','cancelled','rejected')
     ORDER BY wo.id`);
-  const parts = db.prepare("SELECT quantity, unit_cost AS unitCost, pr_status AS status FROM parts WHERE work_order_id = ? ORDER BY id");
+  const parts = db.prepare("SELECT id, quantity, unit_cost AS unitCost, pr_status AS status FROM parts WHERE work_order_id = ? ORDER BY id");
   // Prefer the canonical synced PR by reference; the manual link is a fallback, not an additional cost.
   const links = db.prepare(`WITH candidates AS (
     SELECT upper(trim(l.pr_number)) AS pr, upper(trim(l.po_number)) AS po,
-           l.amount, upper(l.currency) AS currency, l.status, l.id, wo.vehicle_id, l.work_order_id
+           l.amount, upper(l.currency) AS currency, l.status, l.id, wo.vehicle_id, l.work_order_id, l.pr_system_url
       FROM work_order_po_links l JOIN work_orders wo ON wo.id = l.work_order_id WHERE l.work_order_id = ?
   )
   SELECT CASE WHEN c.pr != '' THEN c.pr WHEN c.po != '' THEN c.po ELSE 'WO link ' || c.id END AS ref,
          coalesce(p.approved_amount, c.amount) AS amount, coalesce(upper(p.currency), c.currency) AS currency,
-         coalesce(p.pr_status,c.status) AS status, p.last_synced_at AS syncedAt
+         coalesce(p.pr_status,c.status) AS status, p.last_synced_at AS syncedAt, c.pr AS prNumber, c.pr_system_url AS prUrl
     FROM candidates c LEFT JOIN pr_cost_cache p ON upper(trim(p.pr_number)) = c.pr AND c.pr != ''
       AND (p.work_order_id = c.work_order_id OR p.vehicle_id = c.vehicle_id)
   UNION ALL
-  SELECT upper(trim(p.pr_number)), p.approved_amount, upper(p.currency), p.pr_status, p.last_synced_at
+  SELECT upper(trim(p.pr_number)), p.approved_amount, upper(p.currency), p.pr_status, p.last_synced_at, upper(trim(p.pr_number)), NULL
     FROM pr_cost_cache p WHERE p.work_order_id = ?
     AND NOT EXISTS (SELECT 1 FROM candidates c WHERE c.pr = upper(trim(p.pr_number)))
   ORDER BY 1, 2, 3, 4`);
@@ -119,7 +138,11 @@ export function loadRecovery(db: Database.Database, orgId: string, now = new Dat
     const shared = [...new Set(row.orders.flatMap((order) => order.procurement.map((p) => p.ref)))]
       .filter((ref) => (owners.get(ref)?.size ?? 0) > 1);
     if (shared.length) {
-      row.gaps.push(`Shared procurement (${shared.join(", ")}); allocation by vehicle is unknown.`);
+      const description = `Shared procurement (${shared.join(", ")}); allocation by vehicle is unknown.`;
+      row.gaps.push(description);
+      row.gapActions[description] = row.orders.filter((order) => order.procurement.some((p) => shared.includes(p.ref)))
+        .map((order) => ({ kind: "workOrder", workOrderId: order.id, section: "procurement",
+          label: `Review allocation · ${order.number || order.title}` }));
       row.estimate = null;
       row.knownCost = null;
     }
@@ -127,7 +150,7 @@ export function loadRecovery(db: Database.Database, orgId: string, now = new Dat
   rows.sort(compareRecovery);
   // Sync timestamps alone do not change the cost basis; stale/invalid evidence changes the gaps and therefore the basis.
   const basis = createHash("sha256").update(JSON.stringify({ org, rows }, (key, value) =>
-    key === "syncedAt" ? undefined : value)).digest("hex");
+    key === "syncedAt" || key === "gapActions" || key === "prNumber" || key === "prUrl" ? undefined : value)).digest("hex");
   return { org, rows, basis };
 }
 

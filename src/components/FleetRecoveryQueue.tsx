@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { jsonHeadersWithBearer } from "@/lib/client-bearer";
+import { recoveryGapHref } from "@/lib/recovery-gap-links";
 import type { RecoveryReview, RecoveryRow } from "@/lib/recovery-triage";
 
 type Review = RecoveryReview & { current: boolean; reviewedAt: string };
@@ -98,7 +99,18 @@ function RecoveryCard({ row, rank, money }: { row: RecoveryRow; rank?: number; m
     </summary>
     <div className="mt-3 space-y-2">
       <Link className="underline" href={`/vehicles/${encodeURIComponent(row.id)}`}>Open vehicle</Link>
-      {row.gaps.length > 0 && <ul className="list-disc pl-5">{row.gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>}
+      {row.gaps.length > 0 && <ul className="list-disc space-y-2 pl-5">{row.gaps.map((gap) => (
+        <li key={gap}>
+          {gap}
+          {row.gapActions?.[gap]?.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1">
+            {row.gapActions[gap].map((action) => (
+              <Link key={recoveryGapHref(action)} className="font-medium text-blue-700 underline" href={recoveryGapHref(action)}>
+                {action.label}
+              </Link>
+            ))}
+          </div>}
+        </li>
+      ))}</ul>}
       {row.orders.map((wo) => <div key={wo.id} className="border-t pt-2">
         <Link className="underline" href={`/work-orders?open=${encodeURIComponent(wo.id)}`}>{wo.number || "WO"} · {wo.title}</Link>
         <span className="ml-2 text-zinc-500">{wo.status} · {wo.priority}</span>

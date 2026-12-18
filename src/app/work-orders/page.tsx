@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { parseWorkOrderSection, type WorkOrderSection } from "@/lib/recovery-gap-links";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,6 +99,7 @@ interface PrCacheEntry {
 
 interface WorkOrderDetail extends WorkOrderRow {
   days_open: number;
+  work_order_currency?: string;
   status_history: StatusHistoryEntry[];
   labor: LaborEntry[];
   po_links: POLinkEntry[];
@@ -154,6 +156,9 @@ function WorkOrdersPageContent(): React.ReactElement {
   const { organizationId } = useAuth();
   const { active, trackId, stepIndex } = useTutorial();
   const searchParams = useSearchParams();
+  const linkedSection = parseWorkOrderSection(searchParams.get("section"));
+  const linkedPart = searchParams.get("part");
+  const linkedVehicle = searchParams.get("new") === "1" ? searchParams.get("vehicleId") : null;
   const [orders, setOrders] = useState<WorkOrderRow[]>([]);
   const [vehicles, setVehicles] = useState<VehicleOption[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -165,6 +170,7 @@ function WorkOrdersPageContent(): React.ReactElement {
   useEffect(() => {
     const open = searchParams.get("open");
     if (open) setSelectedId(open);
+    if (searchParams.get("new") === "1") setShowCreate(true);
   }, [searchParams]);
 
   useEffect(() => {
@@ -258,6 +264,8 @@ function WorkOrdersPageContent(): React.ReactElement {
 
       {showCreate && (
         <CreateWorkOrderForm
+          key={linkedVehicle || "new-order"}
+          defaultVehicleId={linkedVehicle || undefined}
           vehicles={vehicles}
           organizationId={organizationId}
           onCreated={() => { setShowCreate(false); loadOrders(); }}
@@ -267,7 +275,10 @@ function WorkOrdersPageContent(): React.ReactElement {
 
       {selectedId && (
         <WorkOrderDetailPanel
+          key={selectedId}
           workOrderId={selectedId}
+          section={searchParams.get("open") === selectedId ? linkedSection : null}
+          partId={searchParams.get("open") === selectedId ? linkedPart : null}
           organizationId={organizationId}
           onClose={() => setSelectedId(null)}
           onUpdated={loadOrders}
@@ -429,7 +440,9 @@ function WorkOrderListItem({ order, onClick }: { order: WorkOrderRow; onClick: (
   );
 }
 
-function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId }: {
+function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId, section, partId }: {
+  section: WorkOrderSection | null;
+  partId: string | null;
   organizationId: string;
   workOrderId: string;
   onClose: () => void;
@@ -446,6 +459,13 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
   const failureFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const [showAddPO, setShowAddPO] = useState(false);
   const [showAddPart, setShowAddPart] = useState(false);
+  const [editingPart, setEditingPart] = useState<string | null>(null);
+  const [partError, setPartError] = useState("");
+  const [procurementError, setProcurementError] = useState("");
+  const [savingPart, setSavingPart] = useState(false);
+  const currency = detail?.work_order_currency || "LSL";
+  const canEditParts = canAdvanceStatus && (user?.role.toLowerCase() === "superadmin" || user?.organizationId === detail?.organization_id)
+    && !["completed", "closed", "cancelled", "rejected", "validated"].includes(detail?.status || "");
   const [transitionReason, setTransitionReason] = useState("");
   const [closingInspectionId, setClosingInspectionId] = useState("");
   const [recentInspections, setRecentInspections] = useState<Array<{ id: string; type: string; created_at: string; overall_pass: number }>>([]);
@@ -469,6 +489,20 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
   }, [workOrderId]);
 
   useEffect(() => { loadDetail(); loadUpdates(); }, [loadDetail, loadUpdates]);
+
+  // Wait for the selected WO before revealing the exact control. Do not submit or change anything on navigation.
+  const loadedOrderId = detail?.id;
+  const hasLinkedPart = !!partId && detail?.parts.some((p) => p.id === partId);
+  useEffect(() => {
+    if (loadedOrderId !== workOrderId || !section) return;
+    const target = hasLinkedPart && section === "parts" ? `wo-part-${partId}` : `wo-section-${section}`;
+    const frame = requestAnimationFrame(() => {
+      const element = document.getElementById(target);
+      element?.scrollIntoView({ block: "center" });
+      element?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loadedOrderId, workOrderId, section, partId, hasLinkedPart]);
 
   // When the work order is `completed` (i.e. `closed` is a valid next status),
   // load recent inspections for the vehicle so the user can attach a closing
@@ -517,11 +551,15 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
   }
 
   async function updateField(field: string, value: string): Promise<void> {
-    await fetch(`/api/work-orders/${workOrderId}`, {
+    const res = await fetch(`/api/work-orders/${workOrderId}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: await jsonHeadersWithBearer(),
       body: JSON.stringify({ [field]: value }),
     });
+    if (!res.ok) {
+      setError((await res.json().catch(() => ({}))).error || "Could not update the work order.");
+      return;
+    }
     loadDetail();
     onUpdated();
   }
@@ -549,18 +587,24 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
   async function addPOLink(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    await fetch(`/api/work-orders/${workOrderId}/po-links`, {
+    setProcurementError("");
+    const res = await fetch(`/api/work-orders/${workOrderId}/po-links`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await jsonHeadersWithBearer(),
       body: JSON.stringify({
         prNumber: fd.get("prNumber"),
         poNumber: fd.get("poNumber"),
         vendor: fd.get("vendor"),
         description: fd.get("description"),
         amount: parseFloat(fd.get("amount") as string) || 0,
+        currency,
         status: fd.get("status") || "pending",
       }),
     });
+    if (!res.ok) {
+      setProcurementError((await res.json().catch(() => ({}))).error || "Could not link procurement.");
+      return;
+    }
     setShowAddPO(false);
     loadDetail();
     onUpdated();
@@ -569,9 +613,10 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
   async function addPart(e: React.FormEvent<HTMLFormElement>): Promise<void> {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    setPartError("");
     const res = await fetch(`/api/work-orders/${workOrderId}/parts`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await jsonHeadersWithBearer(),
       body: JSON.stringify({
         description: fd.get("description"),
         quantity: parseInt(fd.get("quantity") as string, 10) || 1,
@@ -585,6 +630,33 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
       setShowAddPart(false);
       loadDetail();
       onUpdated();
+    } else {
+      setPartError((await res.json().catch(() => ({}))).error || "Could not add the part.");
+    }
+  }
+
+  async function savePart(e: React.FormEvent<HTMLFormElement>, id: string): Promise<void> {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    setPartError("");
+    setSavingPart(true);
+    try {
+      const res = await fetch(`/api/work-orders/${workOrderId}/parts`, {
+        method: "PATCH",
+        headers: await jsonHeadersWithBearer(),
+        body: JSON.stringify({ partId: id, quantity: Number(data.get("quantity")), unitCost: Number(data.get("unitCost")) }),
+      });
+      if (!res.ok) {
+        setPartError((await res.json().catch(() => ({}))).error || "Could not save part pricing.");
+        return;
+      }
+      setEditingPart(null);
+      loadDetail();
+      onUpdated();
+    } catch {
+      setPartError("Network error while saving part pricing.");
+    } finally {
+      setSavingPart(false);
     }
   }
 
@@ -678,7 +750,7 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
 
         {/* Status Transition Buttons */}
         {allowedTransitions.length > 0 && (
-          <div className="space-y-2">
+          <div id="wo-section-status" tabIndex={-1} className="space-y-2 scroll-mt-16">
             <div className="text-xs font-medium text-zinc-500 uppercase">Advance Status</div>
             {canAdvanceStatus ? (
               <>
@@ -772,7 +844,7 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
         )}
 
         {/* Structured failure record: symptom → diagnosis → intervention */}
-        <div className="space-y-3 rounded-lg border border-zinc-200 bg-white p-3">
+        <div id="wo-section-diagnosis" tabIndex={-1} className="space-y-3 rounded-lg border border-zinc-200 bg-white p-3 scroll-mt-16">
           <div className="text-xs font-medium text-zinc-500 uppercase">Failure record</div>
           {([
             { key: "symptom", label: "Symptom observed", value: detail.symptom },
@@ -893,7 +965,8 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
         </div>
 
         {/* Parts */}
-        <div>
+        <div id="wo-section-parts" tabIndex={-1} className="scroll-mt-16">
+          {partError && <p role="alert" className="mb-2 text-sm text-red-700">{partError}</p>}
           <div className="flex items-center justify-between mb-2">
             <div className="text-xs font-medium text-zinc-500 uppercase">Parts ({detail.parts.length})</div>
             <Button size="sm" variant="outline" onClick={() => setShowAddPart(!showAddPart)}>+ Add part</Button>
@@ -902,7 +975,7 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
             <form onSubmit={addPart} className="grid gap-2 sm:grid-cols-4 mb-3 p-3 bg-white rounded-lg border">
               <Input name="description" label="Part / description" placeholder="What was replaced" className="sm:col-span-2" required />
               <Input name="quantity" label="Qty" type="number" min={1} step={1} defaultValue={1} />
-              <Input name="unitCost" label="Unit cost (LSL)" type="number" step="0.01" placeholder="0" />
+              <Input name="unitCost" label={`Unit cost (${currency})`} type="number" step="0.01" placeholder="0" />
               <Input name="supplier" label="Supplier" placeholder="Vendor name" />
               <Select name="prStatus" label="PR status" defaultValue="needed">
                 <option value="needed">Needed</option>
@@ -932,15 +1005,29 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
                 </thead>
                 <tbody>
                   {detail.parts.map((p) => (
-                    <tr key={p.id} className="border-t">
+                    editingPart === p.id ? (
+                      <tr key={p.id} id={`wo-part-${p.id}`} tabIndex={-1} className="border-t bg-blue-50">
+                        <td colSpan={6} className="px-3 py-2">
+                          <form onSubmit={(e) => void savePart(e, p.id)} className="flex flex-wrap items-end gap-2">
+                            <span className="w-full font-medium">{p.description}</span>
+                            <Input name="quantity" label="Quantity" type="number" min={1} step={1} defaultValue={p.quantity} required />
+                            <Input name="unitCost" label={`Unit cost (${currency})`} type="number" min={0} step="0.01" defaultValue={p.unit_cost ?? ""} required />
+                            <Button size="sm" type="submit" disabled={savingPart}>Save cost</Button>
+                            <Button size="sm" variant="outline" type="button" onClick={() => setEditingPart(null)}>Cancel</Button>
+                          </form>
+                        </td>
+                      </tr>
+                    ) : <tr key={p.id} id={`wo-part-${p.id}`} tabIndex={-1} className={`border-t ${p.id === partId ? "bg-blue-50" : ""}`}>
                       <td className="px-3 py-2">{p.description}</td>
                       <td className="px-3 py-2 text-right">{p.quantity}</td>
-                      <td className="px-3 py-2 text-right">R{(p.unit_cost || 0).toFixed(0)}</td>
+                      <td className="px-3 py-2 text-right">{p.unit_cost > 0 ? formatMoney(p.unit_cost, currency) : "Not priced"}</td>
                       <td className="px-3 py-2">
                         <Badge variant="outline" className="text-xs capitalize">{p.pr_status}</Badge>
                       </td>
                       <td className="px-3 py-2 text-xs text-zinc-500">{p.delivery_eta || "—"}</td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {canEditParts && <button type="button" className="mr-2 text-blue-700 underline"
+                          onClick={() => { setPartError(""); setEditingPart(p.id); }}>Edit cost</button>}
                         <button
                           type="button"
                           aria-label="Remove part"
@@ -959,7 +1046,8 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
         </div>
 
         {/* PO Links */}
-        <div>
+        <div id="wo-section-procurement" tabIndex={-1} className="scroll-mt-16">
+          {procurementError && <p role="alert" className="mb-2 text-sm text-red-700">{procurementError}</p>}
           <div className="flex items-center justify-between mb-2">
             <div className="text-xs font-medium text-zinc-500 uppercase">PR/PO Links ({detail.po_links.length})</div>
             <Button size="sm" variant="outline" onClick={() => setShowAddPO(!showAddPO)}>+ Link PR/PO</Button>
@@ -969,7 +1057,7 @@ function WorkOrderDetailPanel({ workOrderId, onClose, onUpdated, organizationId 
               <Input name="prNumber" label="PR Number" placeholder="PR-2026-001" />
               <Input name="poNumber" label="PO Number" placeholder="PO-2026-001" />
               <Input name="vendor" label="Vendor" placeholder="Supplier name" />
-              <Input name="amount" label="Amount (LSL)" type="number" step="0.01" placeholder="0" />
+              <Input name="amount" label={`Amount (${currency})`} type="number" step="0.01" placeholder="0" />
               <Input name="description" label="Description" placeholder="What was purchased" className="sm:col-span-3" />
               <div className="flex items-end gap-1">
                 <Button type="submit" size="sm">Link</Button>
