@@ -6,7 +6,7 @@ import {
   EHS_OPERATOR_AUTH_MEDIA_ENTITY,
 } from "@/lib/ehs-driver-media";
 import {
-  evaluateOperatorCompliance,
+  evaluateDriverAssignment,
   type EhsDriverRow,
   type EhsOperatorAuthorization,
 } from "@/lib/ehs-approved-drivers";
@@ -49,6 +49,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const sp = request.nextUrl.searchParams;
   const org = sp.get("org") || "1pwr_lesotho";
   const categoryRaw = (sp.get("category") || "").trim();
+  if (categoryRaw && !isKnownOperatorCategory(categoryRaw)) {
+    return NextResponse.json({ error: "Unknown operator category" }, { status: 400 });
+  }
   const category: OperatorCategoryCode = isKnownOperatorCategory(categoryRaw)
     ? categoryRaw
     : DEFAULT_OPERATOR_CATEGORY;
@@ -123,7 +126,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const evaluated = rows.map((row) => ({
     row,
-    result: evaluateOperatorCompliance({
+    result: evaluateDriverAssignment({
       row,
       authorizations: authorizationsByOperator.get(row.id) ?? [],
       licenceMediaCount: licenceCountByOperator.get(row.id) ?? 0,
@@ -136,9 +139,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   // drivers are only offered for vehicles recorded as automatic.
   const vehicleIdRaw = (sp.get("vehicleId") || "").trim();
   const vehicleCtx = vehicleIdRaw ? getVehicleTransmission(db, vehicleIdRaw) : null;
+  const vehicleClass = vehicleIdRaw ? db.prepare("SELECT asset_class FROM vehicles WHERE id = ?")
+    .get(vehicleIdRaw) as { asset_class?: string } | undefined : undefined;
+  const lightVehicleAllowed = !vehicleIdRaw || ["4wd", "light-vehicle"].includes(String(vehicleClass?.asset_class || ""));
+
 
   const withScopes = evaluated
-    .filter(({ result }) => result.ready)
+    .filter(({ result }) => result.ready && (result.approval !== "provisional" || lightVehicleAllowed))
     .map(({ row, result }) => {
       const transmissionScope: TransmissionScope = getDriverTransmissionScope(db, row.id, category);
       return {
@@ -146,7 +153,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         email: row.email,
         displayName: row.display_name || row.email,
         hrEmployeeId: row.hr_employee_id || "",
-        isTrainer: result.grant === "trainer",
+        isTrainer: result.approval === "full" && result.grant === "trainer",
+        approval: result.approval,
+        provisionalExpiresAt: result.provisionalExpiresAt,
         transmissionScope,
       };
     });

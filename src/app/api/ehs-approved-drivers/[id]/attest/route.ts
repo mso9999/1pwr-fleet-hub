@@ -31,9 +31,12 @@ export async function POST(
   const now = new Date().toISOString();
   db.prepare(
     `UPDATE ehs_approved_drivers
-     SET attested_by_id = ?, attested_by_name = ?, attested_at = ?, updated_at = ?
+     SET attested_by_id = ?, attested_by_name = ?, attested_at = ?, updated_at = ?,
+         provisional_completed_at = CASE
+           WHEN provisional_issued_at IS NOT NULL AND fm_app_quiz_passed_at IS NOT NULL
+           THEN COALESCE(provisional_completed_at, ?) ELSE provisional_completed_at END
      WHERE id = ?`
-  ).run(user.id, user.name || user.email, now, now, id);
+  ).run(user.id, user.name || user.email, now, now, now, id);
 
   recordMutation(db, {
     entityType: "ehs_approved_driver",
