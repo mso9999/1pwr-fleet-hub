@@ -2,7 +2,9 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
-import { isExecutiveRole } from "@/lib/fleet-roles";
+import { holdsFleetLeadForOrg } from "@/lib/fleet-lead-scope";
+import { buildRecoveryLoginPrompt, ownsFleetTriage } from "@/lib/recovery-login-prompt";
+import { isFleetTeamDepartment, isExecutiveRole } from "@/lib/fleet-roles";
 import { loadRecovery, parseRecoveryReview } from "@/lib/recovery-triage";
 
 function hasSitrepKey(req: NextRequest): boolean {
@@ -13,12 +15,16 @@ function hasSitrepKey(req: NextRequest): boolean {
 
 export async function GET(req: NextRequest) {
   const org = req.nextUrl.searchParams.get("org")?.trim() || "";
-  if (!hasSitrepKey(req)) {
+  const loginPrompt = req.nextUrl.searchParams.get("prompt") === "1";
+  if (loginPrompt || !hasSitrepKey(req)) {
     const user = await getVerifiedFleetUser(req);
     if (!user) return NextResponse.json({ error: "Sign in to Fleet Hub" }, { status: 401 });
     if (user.organizationId !== org && !isExecutiveRole(user.role)) {
       return NextResponse.json({ error: "Country not available to this account" }, { status: 403 });
     }
+    if (loginPrompt && (user.organizationId !== org || !ownsFleetTriage(
+      user.role, isFleetTeamDepartment(user.department), holdsFleetLeadForOrg(getDb(), org, user),
+    ))) return new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
   }
   const db = getDb();
   const queue = loadRecovery(db, org);
@@ -30,6 +36,10 @@ export async function GET(req: NextRequest) {
     sitrepReference: last.sitrepReference, reviewedAt: last.reviewedAt, current: last.basis === queue.basis,
     adjustments: last.basis === queue.basis ? JSON.parse(last.adjustments) : [],
   } : null;
+  if (loginPrompt) {
+    return NextResponse.json({ org: queue.org, prompt: buildRecoveryLoginPrompt(queue.rows, review) },
+      { headers: { "Cache-Control": "private, no-store" } });
+  }
   return NextResponse.json({ ...queue, review }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

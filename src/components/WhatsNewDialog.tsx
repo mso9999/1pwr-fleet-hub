@@ -23,7 +23,7 @@ import type { WhatsNewEntry, WhatsNewPage } from "@/content/whats-new/entries";
 
 interface ApiEntry extends WhatsNewEntry {}
 
-export function WhatsNewDialog(): React.ReactElement | null {
+export function WhatsNewDialog({ onBlockingChange }: { onBlockingChange?: (blocking: boolean) => void } = {}): React.ReactElement | null {
   const { user, isLoading } = useAuth();
   const [entries, setEntries] = useState<ApiEntry[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -59,6 +59,10 @@ export function WhatsNewDialog(): React.ReactElement | null {
       cancelled = true;
     };
   }, [isLoading, user]);
+
+  useEffect(() => {
+    onBlockingChange?.(isLoading || (!!user && (!hasLoaded || isOpen)));
+  }, [user, isLoading, hasLoaded, isOpen, onBlockingChange]);
 
   // Reset page index whenever we move to a new entry.
   useEffect(() => {

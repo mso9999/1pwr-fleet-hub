@@ -832,6 +832,14 @@ export const guideFr: GuideContent = {
     subtitle: "Suivi de la maintenance et visibilité des interventions.",
     sections: [
       {
+        id: "recovery-triage",
+        title: "Remettre les véhicules en service avec Fleet Triage",
+        paragraphs: [
+          [L("/triage", "Fleet Triage"), ": ", "Sélectionnez votre pays. Commencez par le coût documenté le plus bas ou la recommandation du SITREP en cours. Un coût inconnu n’est pas nul. Suivez les liens pour créer un ordre de travail, renseigner le diagnostic ou le coût, ou vérifier les achats. Ouvrez une DA pour un prix manquant seulement si aucune demande active n’est liée."],
+          ["Les responsables flotte voient un rappel au tableau de bord après connexion si leur pays a des véhicules immobilisés. Plus tard ferme le rappel pour cette connexion sans modifier les dossiers."],
+        ],
+      },
+      {
         id: "work-orders",
         title: "Ordres de travail",
         paragraphs: [
