@@ -17,6 +17,7 @@ import {
 import {
   canViewEhsApprovedDriversRegister,
   canManageEhsApprovedDrivers,
+  isEhsDepartment,
 } from "@/lib/fleet-roles";
 import { evaluateLicenseContinuity } from "@/lib/ehs-approved-drivers";
 import {
@@ -89,6 +90,8 @@ interface OperatorRecord {
   fm_app_quiz_score?: number | null;
   authorizations: AuthorizationRow[];
   category_readiness: Record<string, boolean>;
+  provisional?: { active: boolean; issuedAt: string | null; expiresAt: string | null; revokedAt: string | null;
+    completedAt: string | null; canIssue: boolean; blockers: string[] };
 }
 
 export default function EhsApprovedDriversPage(): React.ReactElement {
@@ -339,6 +342,8 @@ export default function EhsApprovedDriversPage(): React.ReactElement {
               key={d.id}
               operator={d}
               canEdit={!!canEdit}
+              canProvisional={!!user && (user.role.toLowerCase() === "superadmin" ||
+                user.role.toLowerCase() === "ehs_manager" || isEhsDepartment(user.department))}
               userName={user.name || user.email}
               userId={user.id}
               onSaved={loadOperators}
@@ -357,6 +362,7 @@ const ASSESSMENT_VALUES: AssessmentResult[] = ["pass", "fail", "pending"];
 function OperatorCard({
   operator: d,
   canEdit,
+  canProvisional,
   userName,
   userId,
   onSaved,
@@ -365,6 +371,7 @@ function OperatorCard({
 }: {
   operator: OperatorRecord;
   canEdit: boolean;
+  canProvisional: boolean;
   userName: string;
   userId: string;
   onSaved: () => Promise<void>;
@@ -376,6 +383,33 @@ function OperatorCard({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [saving, setSaving] = useState(false);
   const [attesting, setAttesting] = useState(false);
+  const [provisionalReason, setProvisionalReason] = useState("");
+  const [licenceConfirmed, setLicenceConfirmed] = useState(false);
+  const [provisionalBusy, setProvisionalBusy] = useState(false);
+  const [provisionalError, setProvisionalError] = useState("");
+
+  async function changeProvisional(action: "issue" | "revoke") {
+    setProvisionalBusy(true);
+    setProvisionalError("");
+    try {
+      const response = await fetch(`/api/ehs-approved-drivers/${d.id}/provisional`, {
+        method: "POST",
+        headers: await jsonHeadersWithBearer(),
+        body: JSON.stringify({ action, reason: provisionalReason.trim(), licenceClassConfirmed: licenceConfirmed }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || "Could not change provisional approval.");
+      }
+      setProvisionalReason("");
+      setLicenceConfirmed(false);
+      await onSaved();
+    } catch (error) {
+      setProvisionalError(error instanceof Error ? error.message : "Could not change provisional approval.");
+    } finally {
+      setProvisionalBusy(false);
+    }
+  }
   const [attestChecked, setAttestChecked] = useState(d.attestation.isFresh);
   const [local, setLocal] = useState({
     licenseValidFrom: d.license_valid_from || "",
@@ -529,7 +563,8 @@ function OperatorCard({
                 {fleetReady ? (
                   <Badge variant="success">Ready (fleet vehicle)</Badge>
                 ) : (
-                  <Badge variant="warning">Draft</Badge>
+                  <Badge variant="warning">{d.provisional?.active ? "Provisional (light on-road)" :
+                    d.provisional?.issuedAt ? "Provisional inactive" : "Draft"}</Badge>
                 )}
               </div>
             </div>
@@ -682,6 +717,42 @@ function OperatorCard({
               }}
             />
 
+            {canProvisional && d.provisional && (!fleetReady || d.provisional.issuedAt) && (
+              <div className="rounded-lg border border-zinc-200 bg-white p-3 space-y-2">
+                <h4 className="font-medium">30-day provisional approval</h4>
+                <p className="text-sm text-zinc-600">
+                  Light on-road vehicles only. Only the FM app quiz and final EHS sign-off may be deferred.
+                  The licence, assessments and category authorization still need to be in place. No renewal.
+                </p>
+                {d.provisional.expiresAt && (
+                  <p className="text-sm">Provisional deadline: {new Date(d.provisional.expiresAt).toLocaleString()}
+                    {d.provisional.revokedAt ? " (revoked)" : d.provisional.completedAt ? " (completed)" : ""}</p>
+                )}
+                {!d.provisional.issuedAt && !d.provisional.canIssue && d.provisional.blockers.length > 0 && (
+                  <p className="text-sm text-amber-800">{d.provisional.blockers.join(" ")}</p>
+                )}
+                {(d.provisional.canIssue || (d.provisional.issuedAt && !d.provisional.revokedAt && !d.provisional.completedAt)) && (
+                  <>
+                    <Input label="Reason for issue or revocation" value={provisionalReason} maxLength={500}
+                      onChange={(e) => setProvisionalReason(e.target.value)} />
+                    {d.provisional.canIssue && (
+                      <label className="flex gap-2 text-sm">
+                        <input type="checkbox" checked={licenceConfirmed}
+                          onChange={(e) => setLicenceConfirmed(e.target.checked)} />
+                        I verified the driving licence class and the permitted transmission scope.
+                      </label>
+                    )}
+                    <Button type="button"
+                      disabled={provisionalBusy || dirty || provisionalReason.trim().length < 8 ||
+                        (d.provisional.canIssue && !licenceConfirmed)}
+                      onClick={() => void changeProvisional(d.provisional?.canIssue ? "issue" : "revoke")}>
+                      {d.provisional.canIssue ? "Issue 30-day provisional approval" : "Revoke provisional approval"}
+                    </Button>
+                  </>
+                )}
+                {provisionalError && <p role="alert" className="text-sm text-red-700">{provisionalError}</p>}
+              </div>
+            )}
             <div
               className="rounded-lg border border-zinc-200 bg-white p-3 space-y-2"
               data-tutorial={tutorialFirst ? "tutorial-ehs-attest" : undefined}
@@ -697,8 +768,8 @@ function OperatorCard({
               </label>
               <div className="flex flex-wrap gap-2">
                 {dirty ? (
-                  <Button type="button" disabled={saving || !attestChecked} onClick={() => void save()}>
-                    {saving ? "Saving…" : t("ehsOperator.attestation.attestButton")}
+                  <Button type="button" disabled={saving} onClick={() => void save()}>
+                    {saving ? "Saving…" : attestChecked ? t("ehsOperator.attestation.attestButton") : "Save evidence without attesting"}
                   </Button>
                 ) : (
                   <Button
