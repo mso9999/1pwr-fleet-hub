@@ -104,7 +104,7 @@ function RecoveryCard({ row, rank, money }: { row: RecoveryRow; rank?: number; m
           {gap}
           {row.gapActions?.[gap]?.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1">
             {row.gapActions[gap].map((action) => (
-              <Link key={recoveryGapHref(action)} className="font-medium text-blue-700 underline" href={recoveryGapHref(action)}>
+              <Link key={`${recoveryGapHref(action)}:${action.label}`} className="font-medium text-blue-700 underline" href={recoveryGapHref(action)}>
                 {action.label}
               </Link>
             ))}
