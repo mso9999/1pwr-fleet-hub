@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { signInWithCustomToken } from "firebase/auth";
 import { auth } from "@/lib/firebase";
+import { safeReturnPath } from "@/lib/safe-return";
 
 /**
  * Nexus SSO receiver.
@@ -10,7 +11,8 @@ import { auth } from "@/lib/firebase";
  * Nexus redirects here with ?sso_token=<Firebase custom token>&nonce=...&from=nexus
  * (minted by the Nexus mintSSOToken Cloud Function — same pr-system-4ea55
  * project). We exchange it via signInWithCustomToken; AuthProvider's
- * onAuthStateChanged then loads the fleet user and we land on the app.
+ * onAuthStateChanged then loads the fleet user and we land on ?return= (a
+ * validated local path, see lib/safe-return.ts) or the home page.
  */
 export default function SsoPage(): React.ReactElement {
   const handled = useRef(false);
@@ -36,7 +38,8 @@ export default function SsoPage(): React.ReactElement {
 
     signInWithCustomToken(auth, token)
       .then(() => {
-        window.location.replace("/");
+        // Resume the page the user was sent from; replace() drops the token from history.
+        window.location.replace(safeReturnPath(params.get("return")));
       })
       .catch((err) => {
         console.error("[Nexus SSO] sign-in failed:", err);
