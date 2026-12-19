@@ -37,6 +37,8 @@ export type MutationAction =
   | "unclosed_reminder"
   | "unclosed_archive"
   | "unclosed_restore"
+  | "unclosed_archive_request_cancel"
+  | "unclosed_restore_request_reopen"
   | "trip_cancel";
 
 export type MutationEntityType =
