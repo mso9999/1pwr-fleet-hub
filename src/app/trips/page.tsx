@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, Suspense } from "react";
+import { RefTag } from "@/components/RefTag";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,6 +30,7 @@ import {
 
 interface TripRow {
   id: string;
+  ref?: string | null;
   mission_id?: string | null;
   mission_title?: string | null;
   mission_approval_status?: string | null;
@@ -471,6 +473,7 @@ function TripsPageContent(): React.ReactElement {
                           <Badge variant="secondary" className="text-[10px]">Local</Badge>
                         )}
                         {trip.vehicle_make ? `${trip.vehicle_make} ${trip.vehicle_model}` : null}
+                        <RefTag reference={trip.ref} id={trip.id} />
                         <Badge variant="secondary" className="text-[10px]">
                           {tripShapeLabel(trip.trip_shape)}
                         </Badge>
@@ -922,6 +925,7 @@ function TripHistoryRow({ trip, organizationId, isExpanded, isEditing, isSaving,
           {isPendingFleetAllocation(trip)
             ? <span className="text-zinc-400 italic">pending Fleet allocation</span>
             : trip.vehicle_code || <span className="text-zinc-400 italic">pending</span>}
+          <div><RefTag reference={trip.ref} id={trip.id} /></div>
         </td>
         <td className="py-2.5 pr-3 text-zinc-600">{trip.departure_location} → {trip.arrival_location || trip.destination}</td>
         <td className="py-2.5 pr-3 hidden sm:table-cell text-zinc-600">{trip.driver_name || "—"}</td>

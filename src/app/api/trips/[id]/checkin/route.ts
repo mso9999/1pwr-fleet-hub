@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -8,7 +9,8 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "T", rawId);
   const db = getDb();
   const body = await request.json();
   const now = new Date().toISOString();

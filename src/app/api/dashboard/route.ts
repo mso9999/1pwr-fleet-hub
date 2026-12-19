@@ -66,7 +66,7 @@ export function GET(request: NextRequest): NextResponse {
 
   // ── Active trips ──
   const activeTrips = db.prepare(`
-    SELECT t.id, t.driver_name, t.destination, t.checkout_at, t.expected_return_at, t.mission_priority,
+    SELECT t.id, t.ref, t.driver_name, t.destination, t.checkout_at, t.expected_return_at, t.mission_priority,
            v.code as vehicle_code, v.make as vehicle_make, v.model as vehicle_model
     FROM trips t JOIN vehicles v ON t.vehicle_id = v.id
     WHERE t.organization_id = ? AND t.checkin_at IS NULL ORDER BY t.checkout_at DESC

@@ -1,3 +1,4 @@
+import { allocateMissionRef } from "@/lib/human-ref";
 import type { Database } from "better-sqlite3";
 import { v4 as uuidv4 } from "uuid";
 import {
@@ -122,6 +123,14 @@ export function insertPlannedMission(
   })();
 
   const tx = db.transaction((routeStops: Array<RouteStopNormalized & { lat?: number | null; lng?: number | null }>) => {
+    // Allocate first so the write lock is taken before any other read in this transaction.
+    const ref = allocateMissionRef(db, {
+      organizationId: input.organizationId,
+      createdAt: now,
+      departureLocation: String(input.departureLocation || "HQ").trim() || "HQ",
+      destination: input.destination,
+      stops: routeStops.map((s) => s.location),
+    });
     const fuel =
       transportMode !== "company_vehicle"
         ? emptyMissionFuelSnapshot(defaultFuelCurrencyForOrg(input.organizationId))
@@ -129,7 +138,7 @@ export function insertPlannedMission(
 
     db.prepare(`
       INSERT INTO missions (
-        id, organization_id, title, destination, departure_location, departure_date, return_date,
+        id, ref, organization_id, title, destination, departure_location, departure_date, return_date,
         mission_type, passengers, crew_size, personnel_manifest, loadout_summary, notes, status, approval_status,
         mission_profile, trip_shape, required_vehicle_class, rr_status,
         hr_request_id, hr_request_status, hr_sync_source, hr_source_updated_at,
@@ -140,9 +149,10 @@ export function insertPlannedMission(
         fuel_pump_price, fuel_currency, fuel_safety_factor,
         fuel_liters, fuel_cost, fuel_budget, fuel_legs_json, fuel_disposition,
         created_by_id, created_by_name, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
+      ref,
       input.organizationId,
       input.title,
       input.destination,

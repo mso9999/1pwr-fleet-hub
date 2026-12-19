@@ -12,6 +12,7 @@
  */
 
 import Database from "better-sqlite3";
+import { backfillHumanRefs, ensureHumanRefSchema } from "../src/lib/human-ref";
 import path from "path";
 import fs from "fs";
 
@@ -368,6 +369,9 @@ function main(): void {
   const totalTrips = db.prepare("SELECT COUNT(*) as cnt FROM trips WHERE organization_id = '1pwr_lesotho'").get() as { cnt: number };
   console.log(`  Total trips in DB: ${totalTrips.cnt}`);
 
+  // Historical rows are inserted without a reference; give them one now (deterministic, idempotent).
+  ensureHumanRefSchema(db);
+  backfillHumanRefs(db);
   db.close();
 }
 
