@@ -9,10 +9,14 @@ import {
   scorePartsReady,
   type TriageRow,
 } from "@/lib/triage";
+import { requireFleetUser } from "@/lib/api-guard";
 
 const TERMINAL = "('completed','validated','closed','cancelled','rejected')";
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { searchParams } = new URL(request.url);
   const org = searchParams.get("org") || "1pwr_lesotho";
   const maxBays = Math.max(1, Math.min(20, parseInt(searchParams.get("maxBays") || "4", 10) || 4));

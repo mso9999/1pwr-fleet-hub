@@ -34,7 +34,7 @@ This directory is the single entry point for **all API surfaces** the Fleet Hub 
 
 ### Fleet Hub internal client API (browser → Fleet Hub)
 
-All routes under `/api/*` not listed above are internal Fleet Hub client routes authenticated by Firebase bearer token (the signed-in user's ID token). They are not stable public contracts and may change with the UI. Examples: `/api/vehicles`, `/api/trips`, `/api/missions`, `/api/driver-vehicle-checks`, `/api/work-orders`, `/api/inspections`, `/api/ehs-approved-drivers`, `/api/me/whoami`. Source of truth for these is `src/app/api/**/route.ts`.
+All routes under `/api/*` not listed above are internal Fleet Hub client routes authenticated by Firebase bearer token (the signed-in user's ID token). Every handler checks it server-side with `requireFleetUser` (`src/lib/api-guard.ts`): no token or an invalid token → 401, a deactivated or FM-disabled account → 403. The browser adds the token to same-origin `/api/*` calls in one place (`src/lib/fetch-bearer.ts`, installed by `Providers`), so pages may call `fetch("/api/…")` directly. Deliberately public: `GET /api/health` (deploy check), and for now `GET /api/media/file` and legacy `/uploads/…` (used as `<img src>`, which cannot send a bearer; see the 2026-12-19 session log). Regression: `npm run test:api-route-auth`. They are not stable public contracts and may change with the UI. Examples: `/api/vehicles`, `/api/trips`, `/api/missions`, `/api/driver-vehicle-checks`, `/api/work-orders`, `/api/inspections`, `/api/ehs-approved-drivers`, `/api/me/whoami`. Source of truth for these is `src/app/api/**/route.ts`.
 
 ---
 

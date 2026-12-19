@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { vehicleCostScopeSql } from "@/lib/secondment-cost-attribution";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * GET /api/analytics/performance?groupBy=make|model|fuel_type|transmission|year|asset_class
  *
  * Fleet performance ranking — compares cohorts by uptime, cost/km, WO frequency, repair cost.
  */
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const sp = request.nextUrl.searchParams;
   const org = sp.get("org") || "1pwr_lesotho";

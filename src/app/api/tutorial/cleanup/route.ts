@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { deleteTutorialSandboxMissionsAndTrips } from "@/lib/tutorial-sandbox";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * Removes tutorial demo data: sandbox missions/reservations/trips, then vehicles whose code starts with TUT- and dependents.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const body = (await request.json().catch(() => ({}))) as { organizationId?: string };
   const organizationId = body.organizationId || "1pwr_lesotho";
   const db = getDb();

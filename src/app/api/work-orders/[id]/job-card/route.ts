@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * GET /api/work-orders/[id]/job-card
@@ -9,9 +10,12 @@ import { getDb } from "@/lib/db";
  * PO links, updates, and media attachment URLs.
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
 

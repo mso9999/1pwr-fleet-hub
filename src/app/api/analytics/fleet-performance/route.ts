@@ -10,6 +10,7 @@ import {
   type SpendEvent,
 } from "@/lib/fleet-performance";
 import { costAttributionOrgSql } from "@/lib/secondment-cost-attribution";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * GET /api/analytics/fleet-performance
@@ -23,7 +24,10 @@ import { costAttributionOrgSql } from "@/lib/secondment-cost-attribution";
  *
  * A seconded vehicle's country follows FM_SECONDMENT_COST_ATTRIBUTION (default: the using org).
  */
-export function GET(): NextResponse {
+export async function GET(request: Request): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const asOf = (db.prepare("SELECT date('now') as d").get() as { d: string }).d;
 

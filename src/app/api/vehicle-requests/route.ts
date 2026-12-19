@@ -15,8 +15,12 @@ import {
 } from "@/lib/vehicle-request-duplicates";
 import { v4 as uuidv4 } from "uuid";
 import { ASSET_CLASS } from "@/types";
+import { requireFleetUser } from "@/lib/api-guard";
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
     const db = getDb();
     const sp = request.nextUrl.searchParams;

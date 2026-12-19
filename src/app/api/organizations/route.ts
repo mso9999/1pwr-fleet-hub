@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { requireFleetUser } from "@/lib/api-guard";
 
-export function GET(): NextResponse {
+export async function GET(request: Request): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const rows = db
     .prepare(

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { allocateWorkOrderNumber } from "@/lib/work-order-numbers";
 import { v4 as uuidv4 } from "uuid";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /** Sort modes for the WO list. priority is the legacy default for the global page. */
 type SortMode = "priority" | "completed" | "created" | "status";
@@ -21,7 +21,10 @@ function resolveSortMode(raw: string | null): SortMode {
   }
 }
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status");
@@ -83,9 +86,11 @@ export function GET(request: NextRequest): NextResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const db = getDb();
   const body = await request.json();
-  const user = await getVerifiedFleetUser(request);
+  const user = guard.user;
   const id = uuidv4();
   const now = new Date().toISOString();
 

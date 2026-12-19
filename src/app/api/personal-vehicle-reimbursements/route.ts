@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { countOperationalVehiclesInPool } from "@/lib/pvr-eligibility";
@@ -14,6 +13,7 @@ import {
 } from "@/lib/pvr-rates";
 import { getMissionForPvr, validateMissionForPvrClaim } from "@/lib/pvr-mission";
 import { pvrOverrideNotesMeetPolicy, pvrVehicleAvailabilityOverrideError } from "@/lib/pvr-approval-rules";
+import { requireFleetUser } from "@/lib/api-guard";
 
 const ENTITY_TYPE = "pvr_claim";
 
@@ -34,6 +34,9 @@ function countAttachments(
  * GET /api/personal-vehicle-reimbursements?org=
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
     const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
     const db = getDb();
@@ -54,8 +57,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
  * POST /api/personal-vehicle-reimbursements
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   try {
-    const user = await getVerifiedFleetUser(request);
+    const user = guard.user;
     const body = await request.json();
     const org = body.organizationId || "1pwr_lesotho";
     const id = (body.id as string) || uuidv4();

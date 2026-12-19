@@ -9,6 +9,12 @@ import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { AIAssistantWidget } from "@/components/AIAssistantWidget";
 import { LocaleProvider, useLocaleContext } from "@/i18n/locale-context";
 import { LocaleHtmlLang } from "@/components/LocaleHtmlLang";
+import { auth } from "@/lib/firebase";
+import { installFleetApiBearer } from "@/lib/fetch-bearer";
+
+// Internal /api routes require a signed-in Fleet user; add the ID token to same-origin
+// API calls before any page effect runs (child effects run before parent effects).
+installFleetApiBearer(async () => (await auth.currentUser?.getIdToken()) ?? null);
 
 function AuthLoadingScreen(): React.ReactElement {
   const { t } = useLocaleContext();

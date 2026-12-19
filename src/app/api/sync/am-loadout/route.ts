@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchAMAllocations } from "@/lib/firestore-sync";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * POST /api/sync/am-loadout
@@ -7,6 +8,9 @@ import { fetchAMAllocations } from "@/lib/firestore-sync";
  * Returns data in-memory for display. Never writes to AM collections.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const body = await request.json();
   const allocationIds = body.allocationIds || [];
 

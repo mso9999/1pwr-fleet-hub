@@ -6,11 +6,15 @@ import { verifyFleetIntegrationKey } from "@/lib/integration-auth";
 import { addWorkOrderPoLink } from "@/lib/work-order-po-links";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
+import { requireFleetUser } from "@/lib/api-guard";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
   const links = db.prepare(

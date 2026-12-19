@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { v4 as uuidv4 } from "uuid";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * POST /api/scheduled-maintenance/check-overdue
@@ -13,6 +14,9 @@ import { v4 as uuidv4 } from "uuid";
  * 3. Returns a summary of what changed
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
   const now = new Date().toISOString();

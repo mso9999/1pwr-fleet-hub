@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type Database from "better-sqlite3";
 import { getDb } from "@/lib/db";
 import { vehicleOperableByOrgSql } from "@/lib/vehicle-org-scope";
+import { requireFleetUser } from "@/lib/api-guard";
 
 function loadOperationalVehiclesForPool(
   db: Database.Database,
@@ -46,7 +47,10 @@ function loadOperationalVehiclesForPool(
  * Returns the operational vehicle pool grouped by pool category,
  * with upcoming request conflicts for capacity planning.
  */
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
     const db = getDb();
     const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";

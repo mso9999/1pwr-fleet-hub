@@ -14,6 +14,7 @@ import { isFleetManagementForOrg } from "@/lib/fleet-lead-scope";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { pushVehicleRowToPr as pushVehicleToPr } from "@/lib/pr-vehicle-sync";
 import { v4 as uuidv4 } from "uuid";
+import { requireFleetUser } from "@/lib/api-guard";
 
 function vehicleAuditSubset(r: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -31,6 +32,9 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(_request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
   const vehicle = db.prepare("SELECT * FROM vehicles WHERE id = ?").get(id);
@@ -42,11 +46,13 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const { id } = await params;
   const db = getDb();
   const body = await request.json();
   const now = new Date().toISOString();
-  const user = await getVerifiedFleetUser(request);
+  const user = guard.user;
 
   const existing = db.prepare("SELECT * FROM vehicles WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
