@@ -5,6 +5,7 @@ import {
   ensureVehiclesCodeColumn,
   getDb,
 } from "@/lib/db";
+import { attachTripPermissionFacts } from "@/lib/trip-permissions-db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { insertPlannedMission } from "@/lib/missions";
 import { notifyMissionApproversOfSubmission } from "@/lib/mission-approval-notify";
@@ -103,6 +104,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const tripCheckoutEligible = request.nextUrl.searchParams.get("tripCheckoutEligible") === "true";
   const createdByMe = request.nextUrl.searchParams.get("createdByMe") === "true";
 
+  // Display hint only (same match as PR #18's isTripDriver); check-in itself is authorised server-side.
+  const viewerEmail = (user?.email || "").trim().toLowerCase();
   let sql = `
     SELECT m.id, m.ref, m.organization_id, m.title, m.destination, m.departure_location, m.departure_date, m.return_date, m.mission_type,
            m.passengers, m.crew_size, m.personnel_manifest, m.loadout_summary, m.notes, m.status, m.trip_id,
@@ -121,13 +124,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
              WHERE dvc.trip_id = t.id
                AND lower(dvc.direction) = 'departing') AS trip_checklist_at,
            t.departed_at AS trip_departed_at, t.checkin_at AS trip_checkin_at,
-           t.destination AS trip_destination, t.departure_location AS trip_departure_location
+           t.destination AS trip_destination, t.departure_location AS trip_departure_location,
+           t.driver_id AS trip_driver_id,
+           ${viewerEmail ? "CASE WHEN t.id IS NOT NULL AND EXISTS (SELECT 1 FROM ehs_approved_drivers d WHERE d.id = t.driver_id AND lower(trim(d.email)) = ?) THEN 1 ELSE 0 END" : "0"} AS viewer_is_trip_driver
     FROM missions m
     LEFT JOIN vehicles v ON m.assigned_vehicle_id = v.id
     LEFT JOIN trips t ON m.trip_id = t.id
     WHERE m.organization_id = ?
   `;
-  const params: string[] = [org];
+  const params: string[] = viewerEmail ? [viewerEmail, org] : [org];
 
   if (status !== "all") {
     /** Must qualify: `vehicles` also has `status` — unqualified `status` errors with LEFT JOIN. */
@@ -178,7 +183,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const execList = () => db.prepare(sql).all(...params);
 
   try {
-    const rows = withMissionStops(db, execList() as MissionListRow[]).filter((row) => {
+    const rows = attachTripPermissionFacts(db, withMissionStops(db, execList() as MissionListRow[]), user).filter((row) => {
       const approval = String(row.approval_status || "").toLowerCase();
       if (approval !== "draft") return true;
       if (!user) return false;
@@ -194,7 +199,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     /** Schema drift / partial migrations only — fixed queries like `m.status` do not need this. */
     repairListSchema();
     try {
-      const rows = withMissionStops(db, execList() as MissionListRow[]).filter((row) => {
+      const rows = attachTripPermissionFacts(db, withMissionStops(db, execList() as MissionListRow[]), user).filter((row) => {
         const approval = String(row.approval_status || "").toLowerCase();
         if (approval !== "draft") return true;
         if (!user) return false;

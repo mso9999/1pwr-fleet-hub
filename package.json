@@ -53,6 +53,8 @@
     "test:request-tiles": "tsx scripts/test-request-tiles.tsx",
     "test:human-refs": "tsx scripts/test-human-refs.ts",
     "test:human-refs-backfill": "tsx scripts/test-human-refs-backfill.ts",
+    "test:tile-next-action": "tsx scripts/test-tile-next-action.ts",
+    "test:trip-permissions": "tsx scripts/test-trip-permissions.ts",
     "test:trip-checkin": "tsx scripts/test-trip-checkin.ts",
     "test:trip-checkin-routes": "tsx scripts/test-trip-checkin-routes.ts",
     "test:provisional-driver": "tsx scripts/test-provisional-driver.ts"

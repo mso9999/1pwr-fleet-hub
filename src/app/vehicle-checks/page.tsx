@@ -319,9 +319,13 @@ function CheckCard({
   async function handleDelete() {
     if (!window.confirm("Delete this vehicle check permanently?")) return;
     setIsDeleting(true);
+    const token = await auth.currentUser?.getIdToken();
     const res = await fetch(
       `/api/driver-vehicle-checks/${check.id}?org=${encodeURIComponent(organizationId)}`,
-      { method: "DELETE" }
+      {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }
     );
     setIsDeleting(false);
     if (res.ok) onDeleted();
