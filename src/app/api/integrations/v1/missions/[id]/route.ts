@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyFleetIntegrationKey } from "@/lib/integration-auth";
@@ -25,7 +26,8 @@ export async function GET(
   if (!verifyFleetIntegrationKey(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "M", rawId);
   const db = getDb();
   const row = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) {
@@ -42,7 +44,8 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "M", rawId);
   const body = (await request.json()) as Record<string, unknown>;
   const db = getDb();
   const row = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown> | undefined;

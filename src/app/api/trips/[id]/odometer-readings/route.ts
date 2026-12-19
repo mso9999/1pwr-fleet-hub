@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -15,7 +16,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id: tripId } = await params;
+  const { id: rawTripId } = await params;
+  const tripId = resolveIdParam(getDb(), "T", rawTripId);
   const org = new URL(request.url).searchParams.get("org") || "1pwr_lesotho";
   const db = getDb();
 
@@ -50,7 +52,8 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { id: tripId } = await params;
+  const { id: rawTripId } = await params;
+  const tripId = resolveIdParam(getDb(), "T", rawTripId);
   const db = getDb();
 
   const trip = db

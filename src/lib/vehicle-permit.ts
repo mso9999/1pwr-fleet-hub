@@ -63,8 +63,18 @@ export function parsePermitExpiryInput(value: unknown): string | null {
   const s = String(value ?? "").trim();
   if (!s) return null;
   const day = s.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
     throw new Error("B permit expiry must be a date (YYYY-MM-DD).");
+  }
+  const [y, m, d] = day.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (
+    Number.isNaN(dt.getTime()) ||
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d
+  ) {
+    throw new Error("B permit expiry must be a valid calendar date (YYYY-MM-DD).");
   }
   return day;
 }

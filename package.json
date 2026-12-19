@@ -1,6 +1,6 @@
 {
   "name": "fleet-hub",
-  "version": "0.4.10",
+  "version": "0.4.11",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -48,10 +48,16 @@
     "test:mission-duplicates": "tsx scripts/test-mission-duplicates.ts",
     "test:mission-requester-actions": "tsx scripts/test-mission-requester-actions.ts",
     "test:mission-stops-storage": "tsx scripts/test-mission-stops-storage.ts",
+    "test:round-trip-stops": "tsx scripts/test-round-trip-stops.ts",
     "test:mission-submitted-time": "tsx scripts/test-mission-submitted-time.ts",
     "test:request-tiles": "tsx scripts/test-request-tiles.tsx",
+    "test:human-refs": "tsx scripts/test-human-refs.ts",
+    "test:human-refs-backfill": "tsx scripts/test-human-refs-backfill.ts",
+    "test:trip-checkin": "tsx scripts/test-trip-checkin.ts",
+    "test:trip-checkin-routes": "tsx scripts/test-trip-checkin-routes.ts",
     "test:mission-read-auth": "tsx scripts/test-mission-read-auth.ts",
     "test:vehicle-permit": "tsx scripts/test-vehicle-permit.tsx",
+    "test:vehicle-permit-auth": "tsx scripts/test-vehicle-permit-auth.ts",
     "test:provisional-driver": "tsx scripts/test-provisional-driver.ts"
   },
   "dependencies": {

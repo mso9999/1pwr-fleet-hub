@@ -29,6 +29,9 @@ async function main() {
   assert.equal(parsePermitExpiryInput(" 2026-12-16 "), "2026-12-16");
   assert.equal(parsePermitExpiryInput(""), null);
   assert.throws(() => parsePermitExpiryInput("16-12-2026"));
+  assert.throws(() => parsePermitExpiryInput("2026-02-31"));
+  assert.throws(() => parsePermitExpiryInput("2026-02-29"));
+  assert.equal(parsePermitExpiryInput("2028-02-29"), "2028-02-29");
   assert.equal(parsePermitNumberInput(" 0001234 "), "0001234");
   assert.throws(() => parsePermitNumberInput("x".repeat(41)));
 

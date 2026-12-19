@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { organizationDateOf } from "@/lib/eligible-for-departure";
 import { registrationDiscDashboardTier, calendarDaysUntil } from "@/lib/registration-disc";
 import { vehicleOperableByOrgSql, vehicleVisibleToOrgSql } from "@/lib/vehicle-org-scope";
 
@@ -66,11 +67,16 @@ export function GET(request: NextRequest): NextResponse {
 
   // ── Active trips ──
   const activeTrips = db.prepare(`
-    SELECT t.id, t.driver_name, t.destination, t.checkout_at, t.expected_return_at, t.mission_priority,
+    SELECT t.id, t.ref, t.driver_name, t.destination, t.checkout_at, t.expected_return_at, t.mission_priority,
            v.code as vehicle_code, v.make as vehicle_make, v.model as vehicle_model
     FROM trips t JOIN vehicles v ON t.vehicle_id = v.id
     WHERE t.organization_id = ? AND t.checkin_at IS NULL ORDER BY t.checkout_at DESC
-  `).all(org);
+  `).all(org) as Array<Record<string, unknown>>;
+  for (const trip of activeTrips) {
+    trip.expected_return_date = trip.expected_return_at
+      ? organizationDateOf(db, org, String(trip.expected_return_at))
+      : null;
+  }
 
   // ── Recent open work orders ──
   const recentWorkOrders = db.prepare(`

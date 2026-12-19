@@ -101,6 +101,7 @@ interface MissionRow {
   mission_profile: string;
   required_vehicle_class: string;
   transport_mode: string;
+  ref?: string | null;
   created_by_name: string;
 }
 
@@ -191,8 +192,8 @@ export async function notifyMissionApproversOfSubmission(
   const baseUrl = (process.env.FLEET_PUBLIC_BASE_URL || "https://fm.1pwrafrica.com").replace(/\/$/, "");
   const reviewUrl = `${baseUrl}/vehicle-requests?mission=${encodeURIComponent(missionId)}`;
   const stopRows = db
-    .prepare("SELECT location, stop_order FROM mission_stops WHERE mission_id = ? ORDER BY stop_order")
-    .all(missionId) as Array<{ location: string; stop_order: number }>;
+    .prepare("SELECT location, stop_order, notes FROM mission_stops WHERE mission_id = ? ORDER BY stop_order")
+    .all(missionId) as Array<{ location: string; stop_order: number; notes: string | null }>;
   const route = formatMissionRouteSummary({
     departureLocation: mission.departure_location,
     destination: mission.destination,
@@ -206,10 +207,12 @@ export async function notifyMissionApproversOfSubmission(
       : trigger === "updated"
         ? " (updated by requestor while pending)"
         : "";
-  const subject = `[Fleet Hub] Approval needed: ${title} — departs ${mission.departure_date}`;
+  const refTag = mission.ref ? `${mission.ref} ` : "";
+  const subject = `[Fleet Hub] Approval needed: ${refTag}${title} — departs ${mission.departure_date}`;
   const lines = [
     `A mission was submitted for approval${triggerNote}.`,
     ``,
+    `Reference:    ${mission.ref || "—"}`,
     `Mission:      ${title}`,
     `Route:        ${route}`,
     `Departure:    ${mission.departure_date}    Return: ${mission.return_date || "—"}`,
@@ -226,6 +229,7 @@ export async function notifyMissionApproversOfSubmission(
   const html = `
     <p>A mission was submitted for approval${triggerNote}.</p>
     <table cellpadding="4" style="border-collapse:collapse">
+      <tr><td><b>Reference</b></td><td>${esc(mission.ref || "—")}</td></tr>
       <tr><td><b>Mission</b></td><td>${esc(title)}</td></tr>
       <tr><td><b>Route</b></td><td>${esc(route)}</td></tr>
       <tr><td><b>Departure</b></td><td>${esc(mission.departure_date)}</td></tr>
@@ -244,7 +248,7 @@ export async function notifyMissionApproversOfSubmission(
 
   const waLines = [
     `*Fleet Hub — mission approval needed*${trigger === "resubmit" ? " (resubmitted)" : trigger === "updated" ? " (updated)" : ""}`,
-    `*Mission:* ${title}`,
+    `*Mission:* ${mission.ref ? `${mission.ref} · ` : ""}${title}`,
     `*Route:* ${route}`,
     `*Departs:* ${mission.departure_date} → ${mission.return_date || "—"}`,
     `*By:* ${mission.created_by_name} · ${mission.crew_size} pax · ${mission.required_vehicle_class || "any class"}`,

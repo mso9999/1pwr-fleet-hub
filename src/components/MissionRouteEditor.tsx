@@ -167,10 +167,12 @@ export function MissionRouteEditor({
           onChange={(e) => onChange({ ...value, roundTrip: e.target.checked })}
           className="h-4 w-4"
         />
-        Round trip — the route returns to the origin
+        Round trip — drive back to the origin at the end
       </label>
       <p className="text-[11px] text-zinc-500">
-        Search a site, or click the map to drop a pin. Stops sit between the origin and the destination.
+        Search a site, or click the map to drop a pin. One mission can cover several sites: use + Add stop for each
+        extra site, in the order you will drive them (for example MAT, then MAS, with LSB as the destination). Stops
+        sit between the origin and the destination, with or without a round trip.
       </p>
       <div className="grid gap-3 lg:grid-cols-[minmax(220px,280px)_1fr]">
         <div className="space-y-2">
@@ -251,6 +253,12 @@ export function MissionRouteEditor({
             <span className="text-[10px] uppercase text-zinc-500">Destination</span>
             <span className="block">{value.destination.siteCode || value.destination.label ? pinLabel(value.destination) : "Not set"}</span>
           </button>
+          {value.roundTrip && (
+            <div className="rounded-lg border border-dashed border-zinc-200 px-2 py-1.5 text-sm text-zinc-600">
+              <span className="text-[10px] uppercase text-zinc-500">Then back to the origin</span>
+              <span className="block">{pinLabel(value.origin)}</span>
+            </div>
+          )}
           <Button
             type="button"
             variant="outline"

@@ -17,6 +17,7 @@ import { formatMissionSubmittedAt, formatMissionSubmittedShort } from "@/lib/mis
 
 export interface MissionPipelineData {
   id: string;
+  ref?: string | null;
   approval_status?: string;
   lifecycle_status?: string;
   created_at?: string;

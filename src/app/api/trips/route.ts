@@ -1,3 +1,4 @@
+import { allocateTripRef } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
@@ -12,6 +13,8 @@ import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { v4 as uuidv4 } from "uuid";
 import { isMultiStopRolloutEnabledServer } from "@/lib/feature-flags";
 import { canViewPrivateDraft } from "@/lib/fleet-roles";
+import { isTripDriver } from "@/lib/trip-checkin";
+import { endOfOrganizationDayIso } from "@/lib/eligible-for-departure";
 import {
   normalizeRouteStops,
   normalizeTripShape,
@@ -86,6 +89,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   query += " ORDER BY t.checkout_at DESC LIMIT 100";
 
   const trips = db.prepare(query).all(...params) as Array<Record<string, unknown>>;
+  const viewer = await getVerifiedFleetUser(request);
+  if (viewer) {
+    for (const t of trips) t.viewer_is_driver = isTripDriver(db, t, viewer);
+  }
   if (!includeStops || trips.length === 0) {
     return NextResponse.json(trips);
   }
@@ -309,6 +316,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     body.odoStart === undefined || body.odoStart === null || body.odoStart === ""
       ? 0
       : Number(body.odoStart);
+  const missionReturnDay = String(mission?.return_date || "").slice(0, 10);
+  const expectedReturnAt =
+    (typeof body.expectedReturnAt === "string" && body.expectedReturnAt.trim()) ||
+    (/^\d{4}-\d{2}-\d{2}$/.test(missionReturnDay) ? endOfOrganizationDayIso(db, organizationId, missionReturnDay) : null);
   const defaultApprovalStatus = "auto-approved";
 
   const driverName = String(body.driverName || "").trim();
@@ -370,45 +381,57 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
   }
 
-  db.prepare(`
-    INSERT INTO trips (
-      id, organization_id, vehicle_id, driver_id, driver_name, odo_start,
-      departure_location, destination, mission_type, mission_profile, trip_shape,
-      passengers, load_out, load_in, checkout_at,
-      authorized_driver_verified, approved_drivers, loadout_manifest,
-      expected_return_at, mission_priority, approval_status, approved_by, am_allocation_ids,
-      mission_id, planned_departure_date, driver_transmission_scope, vehicle_transmission
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    organizationId,
-    effectiveVehicleId,
-    body.driverId || "",
-    driverName,
-    odoStart,
-    body.departureLocation,
-    body.destination,
-    body.missionType || "other",
-    resolvedMissionProfile,
-    resolvedTripShape,
-    passengersText,
-    body.loadOut || "",
-    body.loadIn || "",
-    now,
-    body.authorizedDriverVerified ? 1 : 0,
-    JSON.stringify(body.approvedDrivers || []),
-    JSON.stringify(body.loadoutManifest || []),
-    body.expectedReturnAt || null,
-    body.missionPriority || "normal",
-    body.approvalStatus || defaultApprovalStatus,
-    body.approvedBy || "",
-    JSON.stringify(body.amAllocationIds || []),
-    missionIdRaw,
-    (mission && String(mission.departure_date || "").slice(0, 10)) || null,
-    driverTransmissionScope,
-    vehicleTransmission
-  );
+  // Reference is allocated in the same transaction as the insert so a failed insert burns no number.
+  db.transaction(() => {
+    const ref = allocateTripRef(db, {
+      organizationId,
+      createdAt: now,
+      departureLocation: body.departureLocation,
+      destination: body.destination,
+      missionId: missionIdRaw,
+      stops: incomingStops.map((s: { location: string }) => s.location),
+    });
+    db.prepare(`
+      INSERT INTO trips (
+        id, ref, organization_id, vehicle_id, driver_id, driver_name, odo_start,
+        departure_location, destination, mission_type, mission_profile, trip_shape,
+        passengers, load_out, load_in, checkout_at,
+        authorized_driver_verified, approved_drivers, loadout_manifest,
+        expected_return_at, mission_priority, approval_status, approved_by, am_allocation_ids,
+        mission_id, planned_departure_date, driver_transmission_scope, vehicle_transmission
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      ref,
+      organizationId,
+      effectiveVehicleId,
+      body.driverId || "",
+      driverName,
+      odoStart,
+      body.departureLocation,
+      body.destination,
+      body.missionType || "other",
+      resolvedMissionProfile,
+      resolvedTripShape,
+      passengersText,
+      body.loadOut || "",
+      body.loadIn || "",
+      now,
+      body.authorizedDriverVerified ? 1 : 0,
+      JSON.stringify(body.approvedDrivers || []),
+      JSON.stringify(body.loadoutManifest || []),
+      expectedReturnAt,
+      body.missionPriority || "normal",
+      body.approvalStatus || defaultApprovalStatus,
+      body.approvedBy || "",
+      JSON.stringify(body.amAllocationIds || []),
+      missionIdRaw,
+      (mission && String(mission.departure_date || "").slice(0, 10)) || null,
+      driverTransmissionScope,
+      vehicleTransmission
+    );
+  })();
 
   db.prepare("UPDATE missions SET trip_id = ?, updated_at = ? WHERE id = ?").run(id, now, missionIdRaw);
   attachOpenMissionDvcsToTrip(db, {

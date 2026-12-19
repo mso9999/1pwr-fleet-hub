@@ -1,3 +1,4 @@
+import { runHumanRefMigration } from "@/lib/human-ref";
 import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
@@ -841,6 +842,7 @@ function ensurePhase1Schema(db: Database.Database): void {
   safeMigrate(db, "migrateWorkOrdersPhase3", migrateWorkOrdersPhase3);
   safeMigrate(db, "migrateWorkOrderLaborPhase3", migrateWorkOrderLaborPhase3);
   safeMigrate(db, "migratePrCostCacheSchema", migratePrCostCacheSchema);
+  safeMigrate(db, "migrateHumanRefs", runHumanRefMigration);
 }
 
 export function getDb(): Database.Database {

@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { evaluateTransmissionGate } from "@/lib/transmission-scope";
@@ -29,11 +30,12 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const id = resolveIdParam(getDb(), "T", rawId);
 
   let body: Record<string, unknown> = {};
   try {

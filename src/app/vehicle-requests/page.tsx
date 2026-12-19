@@ -3,6 +3,7 @@
 import { useMissionSubmissionReview } from "@/components/MissionSubmissionReview";
 import type { MissionReviewChoice } from "@/lib/mission-submission-review";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { RefTag } from "@/components/RefTag";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,8 +47,8 @@ import { PendingMissionApprovalActions } from "@/components/PendingMissionApprov
 import { PendingMissionDetailsBoundary } from "@/components/PendingMissionDetailsBoundary";
 import type { FuelDisposition } from "@/lib/fuel-calculator";
 import { reserveVehicleBody } from "@/lib/reserve-vehicle-body";
-import { buildStoredMissionStops } from "@/lib/trip-route";
-import { formatMissionRouteSummary } from "@/lib/mission-route-summary";
+import { buildStoredMissionStops, normalizeRouteStops, validateRoutePlan } from "@/lib/trip-route";
+import { arrangeMissionRoute, formatMissionRouteSummary } from "@/lib/mission-route-summary";
 import {
   countSimilarPendingMissions,
   formatMissionSubmittedAt,
@@ -242,19 +243,25 @@ function noTripClearDate(m: PlannedMissionRow): string | null {
 }
 
 function missionRoutePoints(m: PlannedMissionRow): Array<{ label: string; siteCode?: string; lat?: number | null; lng?: number | null }> {
-  const origin = missionOriginLabel(m);
-  const stops = [...(Array.isArray(m.stops) ? m.stops : [])].sort((a, b) => (a.stop_order || 0) - (b.stop_order || 0));
-  const dest = String(m.destination || "").trim();
+  const arranged = arrangeMissionRoute({
+    departureLocation: m.departure_location,
+    destination: m.destination,
+    stops: Array.isArray(m.stops) ? m.stops : [],
+  });
   const points: Array<{ label: string; siteCode?: string; lat?: number | null; lng?: number | null }> = [
-    { label: origin, siteCode: origin },
+    { label: arranged.origin, siteCode: arranged.origin },
   ];
-  for (const s of stops) {
-    const label = String(s.location || "").trim();
-    if (!label) continue;
-    points.push({ label, siteCode: label, lat: s.lat ?? null, lng: s.lng ?? null });
+  for (const p of arranged.path) {
+    points.push(
+      p.stop
+        ? { label: p.label, siteCode: p.label, lat: p.stop.lat ?? null, lng: p.stop.lng ?? null }
+        : { label: p.label, siteCode: p.label }
+    );
   }
-  if (dest && !points.slice(1).some((p) => p.label.toLowerCase() === dest.toLowerCase())) {
-    points.push({ label: dest, siteCode: dest });
+  // A round trip's way back is drawn by the map itself; any other shape keeps its closing stop.
+  if (arranged.returnLeg && normalizeTripShape(m.trip_shape) !== "round_trip") {
+    const r = arranged.returnLeg;
+    points.push({ label: arranged.origin, siteCode: arranged.origin, lat: r.lat ?? null, lng: r.lng ?? null });
   }
   return points;
 }
@@ -312,6 +319,7 @@ interface PlannedMissionRow {
   fuel_disposition?: string | null;
   notes?: string;
   mission_type?: string;
+  ref?: string | null;
   created_by_name?: string;
   created_at?: string;
   approved_by_name?: string;
@@ -811,7 +819,7 @@ function FleetMissionReserveRow({
 }
 
 function missionCardTitle(m: PlannedMissionRow): string {
-  return (m.title?.trim() || m.destination || m.id).slice(0, 120);
+  return (m.title?.trim() || m.destination || m.ref || m.id).slice(0, 120);
 }
 
 function MissionShapeBadges({ mission: m }: { mission: PlannedMissionRow }): React.ReactElement {
@@ -885,6 +893,7 @@ function MissionRequestCard({
             {expanded ? "Hide ▲" : "Details ▼"}
           </span>
         </div>
+        <div className="mt-0.5"><RefTag reference={m.ref} id={m.id} /></div>
         {badges && <div className="mt-1 flex flex-wrap gap-1">{badges}</div>}
         <div className="mt-1 text-xs text-zinc-600">
           {missionOriginLabel(m)} → {m.destination || "—"} · {m.departure_date || "—"}
@@ -927,7 +936,7 @@ function MissionDetailsList({ mission: m }: { mission: PlannedMissionRow }): Rea
       {row("Origin", missionOriginLabel(m))}
       {row("Destination", m.destination)}
       {row("Passengers", m.passengers)}
-      {row("Mission ID", <span className="font-mono">{m.id.slice(0, 8)}</span>)}
+      {row("Reference", <RefTag reference={m.ref} id={m.id} />)}
       {row("Planned route", missionRouteSummary(m), true)}
       {row("Fuel budget", missionFuelSummary(m), true)}
       {row("Loadout / equipment", m.loadout_summary, true)}
@@ -3164,10 +3173,6 @@ function RequestForm({
         lng: s.lng,
       }))
       .filter((s) => s.location || s.lat != null);
-    if (tripShape === "multi_stop" && waypointStops.length < 1) {
-      setMissionFormError("Add at least one stop between the origin and the destination, or mark the trip as a round trip.");
-      return;
-    }
     const finalStops = buildStoredMissionStops({
       tripShape,
       originLabel,
@@ -3182,6 +3187,12 @@ function RequestForm({
       originLat: routePlan.origin.lat,
       originLng: routePlan.origin.lng,
     });
+    // Same rule the server applies, so a stop that is the destination itself is caught here with a clear message.
+    const routeProblem = validateRoutePlan({ tripShape, destination, stops: normalizeRouteStops(finalStops) });
+    if (routeProblem) {
+      setMissionFormError(routeProblem);
+      return;
+    }
     setMissionSubmitting(true);
     try {
       const payload = {
@@ -3585,7 +3596,7 @@ function RequestForm({
             )}
             {editingMissionDraftId && (
               <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900" data-testid="editing-mission-banner">
-                Editing an existing request ({editingMissionDraftId.slice(0, 8)}). Submitting updates it instead of filing a new one.
+                Editing an existing request ({myMissions.find((m) => m.id === editingMissionDraftId)?.ref || editingMissionDraftId.slice(0, 8)}). Submitting updates it instead of filing a new one.
               </div>
             )}
             {onOpenMyRequests && myOpenRequestCount > 0 && (
@@ -3759,12 +3770,14 @@ function RequestForm({
                   options={approvedMissions.map<EntityPickerOption>((m) => ({
                     value: m.id,
                     label: (m.title?.trim() || m.destination).slice(0, 96),
-                    description: `${m.destination}${m.departure_date ? ` · ${m.departure_date}` : ""}${
+                    description: `${m.ref ? `${m.ref} · ` : ""}${m.destination}${m.departure_date ? ` · ${m.departure_date}` : ""}${
                       m.return_date ? ` → ${m.return_date}` : ""
                     }`,
                     meta: m.required_vehicle_class ? `Class: ${m.required_vehicle_class}` : "Approved",
                     metaTone: "success",
                     searchTokens: [
+                      m.ref ?? "",
+                      m.id,
                       m.title,
                       m.destination,
                       m.departure_date,
