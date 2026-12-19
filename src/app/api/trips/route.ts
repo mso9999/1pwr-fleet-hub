@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import {
@@ -358,6 +359,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       )
       .get(organizationId, effectiveVehicleId) as { driver_id?: string | null } | undefined;
     const dvcDriverId = String(dvcDriver?.driver_id || "").trim();
+    for (const operatorId of new Set([dvcDriverId, String(body.driverId || "").trim()])) {
+      const provisionalBlock = issuedProvisionalDriverBlock(db, organizationId, operatorId, {
+        vehicleId: effectiveVehicleId,
+        throughDate: String(body.expectedReturnAt || mission?.return_date || ""),
+      });
+      if (provisionalBlock) return NextResponse.json({ error: provisionalBlock, reason: "provisional_driver" }, { status: 409 });
+    }
     if (dvcDriverId) {
       const tg = evaluateTransmissionGate(db, {
         organizationId,

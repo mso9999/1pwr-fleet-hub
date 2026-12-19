@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth-context";
+import { FleetRecoveryQueue } from "@/components/FleetRecoveryQueue";
 
 interface TriageFactors {
   partsReady: number;
@@ -69,12 +70,16 @@ export default function TriagePage(): React.ReactElement {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-zinc-900">Triage &amp; HQ capacity</h2>
+        <h2 className="text-2xl font-bold text-zinc-900">Fleet triage</h2>
         <p className="text-sm text-zinc-500 mt-1">
-          Scores follow spec §9: parts, urgency, HQ skill fit, days waiting. Above 70 = keep at HQ; 40–70 = review; below 40 = consider 3rd party.
+          Use the country selector to switch recovery queues.
         </p>
       </div>
 
+      <FleetRecoveryQueue key={organizationId} organizationId={organizationId} />
+      <details className="space-y-4 rounded border border-zinc-200 p-4">
+      <summary className="cursor-pointer font-medium">HQ workshop capacity (existing work order score)</summary>
+      <p className="text-sm text-zinc-500">Scores use parts, urgency, HQ skill fit and days waiting.</p>
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm">
           Max HQ bays
@@ -163,6 +168,7 @@ export default function TriagePage(): React.ReactElement {
           </CardContent>
         </Card>
       )}
+      </details>
     </div>
   );
 }

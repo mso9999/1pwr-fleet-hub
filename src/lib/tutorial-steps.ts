@@ -307,7 +307,7 @@ const DRIVER_CHECK_STEPS: TutorialStep[] = [
     target: "tutorial-dvc-equipment",
     title: "6. Equipment (Yes / No)",
     body:
-      "Confirm jack, spare, triangle, tools, and other required items. Missing kit may be logged for follow-up.",
+      "Confirm jack, spare, triangle and other required items. For a departure, confirm whether the entire route stays within 50 km straight-line of a OnePower office, including satellites such as BOH and PET. For any point outside that radius, or if unsure, check the Phillips/star and flat screwdrivers, open-ended 8, 10, 12, 13, 14, 17 and 19 mm wrenches, and an adjustable wrench. This is separate from the mechanical inspection gate.",
   },
   {
     id: "dvc-submit",
@@ -524,7 +524,7 @@ const VEHICLE_REQUEST_STEPS: TutorialStep[] = [
     target: "tutorial-vr-request-btn",
     title: "1. New mission",
     body:
-      "Tap + New mission to open the form. Stay on the Requests tab to see logistics rows; fleet sees approved missions to reserve vehicles.",
+      "Tap + New mission to open the form. If Fleet flags a possible duplicate, compare the dates, route and status. Edit or resume the earlier request if it is the same job. Replace it only if Fleet offers that option; allocated or otherwise committed requests cannot be replaced here. Keep both only for different jobs and explain why.",
   },
   {
     id: "vr-form",
@@ -857,6 +857,13 @@ const WORK_ORDER_STEPS: TutorialStep[] = [
     title: "3. After creation",
     body:
       "The new job appears in the list. Open it to post updates, labour, parts, PR/PO links, and status—including needs-parts and PR submitted when procurement is in flight—through to completion. Note: a work order can only be marked completed once it has at least one labour line (worker + hours) — third-party repairs are exempt. Vehicle parts PRs in the PR system must reference the work order before they can reach an approver.",
+  },
+  {
+    id: "wo-recovery-triage",
+    path: "/triage",
+    target: "nav-triage",
+    title: "4. Resolve recovery gaps in Fleet Triage",
+    body: "Open Fleet Triage and select the country. Use the recovery queue to compare estimated costs to get vehicles running; unknown costs are not zero. Follow the links on each row to fix missing records or costs. For a missing price or quote, review an existing active PR if one is linked; otherwise choose Open a new PR and verify the prefilled work order. SITREP recommendations are advisory and do not change vehicle status.",
   },
 ];
 

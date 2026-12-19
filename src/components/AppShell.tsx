@@ -10,6 +10,7 @@ import { navDataTutorialHref } from "@/lib/tutorial-steps";
 import { TutorialLaunchButton } from "@/components/tutorial/TutorialLaunchButton";
 import { useLocaleContext } from "@/i18n/locale-context";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { FleetTriageLoginPrompt } from "@/components/FleetTriageLoginPrompt";
 import { WhatsNewDialog } from "@/components/WhatsNewDialog";
 
 const NAV_ITEMS = [
@@ -198,6 +199,7 @@ function NavIcon({ icon, className }: { icon: string; className?: string }): Rea
 interface OrgOption { id: string; name: string; code: string; }
 
 export function AppShell({ children }: { children: React.ReactNode }): React.ReactElement {
+  const [primerBlocking, setPrimerBlocking] = useState(true);
   const pathname = usePathname();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const { user, organizationId, setOrganizationId, signOut } = useAuth();
@@ -333,7 +335,8 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
           {children}
         </main>
       </div>
-      <WhatsNewDialog />
+      <WhatsNewDialog onBlockingChange={setPrimerBlocking} />
+      <FleetTriageLoginPrompt blocked={primerBlocking} />
     </div>
   );
 }

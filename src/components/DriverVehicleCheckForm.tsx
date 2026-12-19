@@ -8,6 +8,7 @@ import {
   EntityPickerField,
   type EntityPickerOption,
 } from "@/components/ui/entity-picker";
+import { OFFICE_TOOLKIT_ITEMS, validateOfficeToolkit, type OfficeCoverage, type OfficeToolkitItem } from "@/lib/office-toolkit";
 import { useAuth } from "@/lib/auth-context";
 import { jsonHeadersWithBearer } from "@/lib/client-bearer";
 import { MEDIA_CATEGORY } from "@/types";
@@ -424,6 +425,13 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
     const tripId = sp.get("tripId") ?? "";
     return missionId || tripId ? { missionId, tripId } : null;
   });
+  const toolkitAnchor = JSON.stringify([organizationId, selectedVehicleId, selectedTripId, routeFrom, routeTo]);
+  const [toolkitAnswer, setToolkitAnswer] = useState<{
+    anchor: string;
+    coverage: OfficeCoverage;
+    checks: Partial<Record<OfficeToolkitItem, boolean>>;
+  } | null>(null);
+  const currentToolkit = toolkitAnswer?.anchor === toolkitAnchor ? toolkitAnswer : null;
   // Fields the user edited by hand; mission prefill never overwrites these.
   const touchedRef = useRef<Set<PrefillKey>>(new Set());
   const selectedVehicleIdRef = useRef(selectedVehicleId);
@@ -730,6 +738,11 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
       return;
     }
 
+    const toolkit = validateOfficeToolkit(direction, currentToolkit?.coverage, currentToolkit?.checks);
+    if (!toolkit.ok) {
+      showFormError(toolkit.error);
+      return;
+    }
     setIsSubmitting(true);
 
     const typedDriverName = (fd.get("driverName") as string | null)?.trim() || "";
@@ -750,6 +763,8 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
       remarks,
       travelPhoneNumber: (fd.get("travelPhoneNumber") as string) || "",
       failureDescriptions: failureDescs,
+      officeCoverage: currentToolkit?.coverage,
+      officeToolkitChecks: currentToolkit?.checks,
       passengerManifest,
       // For departing checks, tripId is the anchor to an approved mission —
       // the server validates the trip + mission approval state. For
@@ -1183,6 +1198,53 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
               placeholder="Any observations…"
             />
           </div>
+
+          {direction === "departing" && (
+            <fieldset className="rounded-lg border border-zinc-200 p-4 space-y-3">
+              <legend className="px-1 text-sm font-semibold">50 km office radius and toolkit</legend>
+              <p className="text-sm">
+                Does every part of the planned route, including all stops, stay within 50 km straight-line
+                distance of a OnePower office? Count HQs and satellite offices such as BOH (Bohicon)
+                and PET (Petauke). Use the nearest office at each point.
+              </p>
+              <div className="space-y-2">
+                {([
+                  ["within", "Yes, the whole route stays within an office radius"],
+                  ["outside", "No, part of the route is outside all office radii"],
+                  ["unknown", "Not sure"],
+                ] as const).map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="radio"
+                      name="officeCoverage"
+                      value={value}
+                      checked={currentToolkit?.coverage === value}
+                      onChange={() => setToolkitAnswer({ anchor: toolkitAnchor, coverage: value, checks: {} })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              {currentToolkit && currentToolkit.coverage !== "within" && (
+                <div className="space-y-2 border-t pt-3">
+                  <p className="text-sm font-medium">Confirm each tool is in the vehicle:</p>
+                  {OFFICE_TOOLKIT_ITEMS.map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={currentToolkit.checks[key] === true}
+                        onChange={(e) => setToolkitAnswer({
+                          ...currentToolkit,
+                          checks: { ...currentToolkit.checks, [key]: e.target.checked },
+                        })}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+          )}
 
           {/* Equipment — Yes/No */}
           <div className="border rounded-lg overflow-hidden" data-tutorial="tutorial-dvc-equipment">
