@@ -455,6 +455,11 @@ export function TripCheckoutForm({
       passengers: passengersTrip,
       loadOut: fd.get("loadOut"),
     };
+    const expectedReturnRaw = String(fd.get("expectedReturnAt") || "").trim();
+    if (expectedReturnRaw) {
+      const expectedReturn = new Date(expectedReturnRaw);
+      if (!Number.isNaN(expectedReturn.getTime())) body.expectedReturnAt = expectedReturn.toISOString();
+    }
 
     const normalizedStops = multiStopEnabled ? normalizeRouteStops(stops) : [];
     const normalizedPlannedStops = multiStopEnabled ? normalizeRouteStops(plannedStops) : [];
@@ -786,6 +791,7 @@ export function TripCheckoutForm({
             ) : (
               <Input name="odoStart" label="Planned ODO (optional)" type="number" placeholder="Confirm actual ODO at departure" />
             )}
+            <Input name="expectedReturnAt" label="Expected Return (optional)" type="datetime-local" />
             <Select name="departureLocation" label="Departing from *" required>
               {sites.map((s) => (
                 <option key={s.code} value={s.code}>

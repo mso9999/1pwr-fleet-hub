@@ -5,9 +5,11 @@ import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { normalizeRouteStops } from "@/lib/trip-route";
 import { canEditPrivateDraft, canViewPrivateDraft } from "@/lib/fleet-roles";
+import { isCheckinManagementRole, managementOnlyTripEdits } from "@/lib/trip-checkin";
 
 function tripAuditSubset(r: Record<string, unknown>): Record<string, unknown> {
   return {
+    driver_id: r.driver_id,
     driver_name: r.driver_name,
     odo_start: r.odo_start,
     odo_end: r.odo_end,
@@ -90,6 +92,13 @@ export async function PATCH(
     return NextResponse.json(updatedDraft);
   }
 
+  if (body.checkinAt !== undefined) {
+    return NextResponse.json(
+      { error: "checkinAt cannot be set here. Use PATCH /api/trips/{id}/checkin to check a trip in.", reason: "use_checkin_endpoint" },
+      { status: 400 }
+    );
+  }
+
   const existing = db.prepare("SELECT * FROM trips WHERE id = ?").get(id);
   if (!existing) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   const priorTrip = existing as Record<string, unknown>;
@@ -101,6 +110,21 @@ export async function PATCH(
         vehicleId: String(priorTrip.vehicle_id), throughDate: String(priorTrip.expected_return_at || ""),
       });
     if (provisionalBlock) return NextResponse.json({ error: provisionalBlock, reason: "provisional_driver" }, { status: 409 });
+  }
+
+  if (!isCheckinManagementRole(user.role)) {
+    const blocked = managementOnlyTripEdits(existing as Record<string, unknown>, body);
+    if (blocked.length > 0) {
+      const checkedIn = Boolean((existing as Record<string, unknown>).checkin_at);
+      return NextResponse.json(
+        {
+          error: `Only fleet management can change ${blocked.join(", ")}${checkedIn ? " (this trip is already checked in)" : ""}.`,
+          reason: "management_only_fields",
+          fields: blocked,
+        },
+        { status: 403 }
+      );
+    }
   }
 
   const allowedFields: Record<string, string> = {
@@ -118,7 +142,6 @@ export async function PATCH(
     loadOut: "load_out",
     loadIn: "load_in",
     checkoutAt: "checkout_at",
-    checkinAt: "checkin_at",
     issuesObserved: "issues_observed",
     distance: "distance",
     source: "source",

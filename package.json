@@ -51,6 +51,8 @@
     "test:round-trip-stops": "tsx scripts/test-round-trip-stops.ts",
     "test:mission-submitted-time": "tsx scripts/test-mission-submitted-time.ts",
     "test:request-tiles": "tsx scripts/test-request-tiles.tsx",
+    "test:trip-checkin": "tsx scripts/test-trip-checkin.ts",
+    "test:trip-checkin-routes": "tsx scripts/test-trip-checkin-routes.ts",
     "test:provisional-driver": "tsx scripts/test-provisional-driver.ts"
   },
   "dependencies": {
