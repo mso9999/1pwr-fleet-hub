@@ -16,6 +16,8 @@ import { v4 as uuidv4 } from "uuid";
 import { isMultiStopRolloutEnabledServer } from "@/lib/feature-flags";
 import { canViewPrivateDraft } from "@/lib/fleet-roles";
 import { canCancelTrip } from "@/lib/trip-cancel";
+import { isTripDriver } from "@/lib/trip-checkin";
+import { endOfOrganizationDayIso } from "@/lib/eligible-for-departure";
 import {
   normalizeRouteStops,
   normalizeTripShape,
@@ -91,13 +93,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const viewer = await getVerifiedFleetUser(request);
   const viewerDriverIds = viewer ? loadTripActor(db, viewer)?.driverRegisterIds ?? [] : undefined;
-  const trips = (db.prepare(query).all(...params) as Array<Record<string, unknown>>).map((t): Record<string, unknown> =>
-    viewerDriverIds ? { ...t, viewer_driver_register_ids: viewerDriverIds } : t
-  );
-  for (const t of trips) {
-    t.viewer_can_cancel =
-      !!viewer && !t.departed_at && !t.checkin_at && String(t.lifecycle_status || "active") === "active" && canCancelTrip(db, t, viewer);
-  }
+  const trips = (db.prepare(query).all(...params) as Array<Record<string, unknown>>).map((t): Record<string, unknown> => {
+    const row: Record<string, unknown> = viewerDriverIds
+      ? { ...t, viewer_driver_register_ids: viewerDriverIds }
+      : { ...t };
+    if (viewer) {
+      row.viewer_is_driver = isTripDriver(db, row, viewer);
+    }
+    row.viewer_can_cancel =
+      !!viewer && !row.departed_at && !row.checkin_at && String(row.lifecycle_status || "active") === "active" && canCancelTrip(db, row, viewer);
+    return row;
+  });
   if (!includeStops || trips.length === 0) {
     return NextResponse.json(trips);
   }
@@ -338,6 +344,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     body.odoStart === undefined || body.odoStart === null || body.odoStart === ""
       ? 0
       : Number(body.odoStart);
+  const missionReturnDay = String(mission?.return_date || "").slice(0, 10);
+  const expectedReturnAt =
+    (typeof body.expectedReturnAt === "string" && body.expectedReturnAt.trim()) ||
+    (/^\d{4}-\d{2}-\d{2}$/.test(missionReturnDay) ? endOfOrganizationDayIso(db, organizationId, missionReturnDay) : null);
   const defaultApprovalStatus = "auto-approved";
 
   const driverName = String(body.driverName || "").trim();
@@ -439,7 +449,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       body.authorizedDriverVerified ? 1 : 0,
       JSON.stringify(body.approvedDrivers || []),
       JSON.stringify(body.loadoutManifest || []),
-      body.expectedReturnAt || null,
+      expectedReturnAt,
       body.missionPriority || "normal",
       body.approvalStatus || defaultApprovalStatus,
       body.approvedBy || "",
