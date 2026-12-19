@@ -110,7 +110,7 @@ export function GET(request: NextRequest): NextResponse {
     filename = `vehicles-${org}.csv`;
   } else if (type === "trips") {
     let q = `
-      SELECT t.id, v.code as vehicle_code, t.driver_name, t.odo_start, t.odo_end, t.distance,
+      SELECT t.id, t.ref, v.code as vehicle_code, t.driver_name, t.odo_start, t.odo_end, t.distance,
              t.departure_location, t.destination, t.mission_type, t.checkout_at, t.checkin_at,
              t.issues_observed
       FROM trips t
@@ -129,6 +129,7 @@ export function GET(request: NextRequest): NextResponse {
     q += ` ORDER BY t.checkout_at DESC`;
     const rows = db.prepare(q).all(...params) as Record<string, unknown>[];
     const headers = [
+      "ref",
       "id",
       "vehicle_code",
       "driver_name",

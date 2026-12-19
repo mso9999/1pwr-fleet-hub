@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -10,7 +11,8 @@ export async function GET(
 ): Promise<NextResponse> {
   const user = await getVerifiedFleetUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "M", rawId);
   // Org selected in the UI (sidebar), like other ?org= read endpoints; falls back to the user's home org.
   const org = new URL(request.url).searchParams.get("org") || user.organizationId;
   const ctx = getVehicleCheckContext(getDb(), { organizationId: org, missionId: id });

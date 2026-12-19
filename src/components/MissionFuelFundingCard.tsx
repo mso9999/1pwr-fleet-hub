@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { RefTag } from "@/components/RefTag";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +30,7 @@ export interface FuelFundingMission {
   departure_date: string;
   return_date: string;
   created_by_id?: string;
+  ref?: string | null;
   created_by_name?: string;
   transport_mode?: string | null;
   lifecycle_status?: string;
@@ -174,6 +176,7 @@ export function MissionFuelFundingCard({
               <div className="flex flex-wrap justify-between gap-2">
                 <div className="min-w-0">
                   <span className="font-medium text-zinc-900">{(m.title || m.destination).slice(0, 80)}</span>
+                  <RefTag reference={m.ref} id={m.id} className="ml-2" />
                   <span className="text-zinc-500 ml-2 block sm:inline">
                     {m.destination} · {m.departure_date}
                     {m.return_date ? ` → ${m.return_date}` : ""}

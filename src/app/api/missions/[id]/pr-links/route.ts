@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -21,7 +22,8 @@ export async function GET(
 ): Promise<NextResponse> {
   const user = await getVerifiedFleetUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "M", rawId);
   return NextResponse.json({ links: listLinks(getDb(), id) });
 }
 
@@ -35,7 +37,8 @@ export async function POST(
 ): Promise<NextResponse> {
   const user = await getVerifiedFleetUser(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "M", rawId);
   const db = getDb();
   const exists = db.prepare("SELECT 1 FROM missions WHERE id = ?").get(id);
   if (!exists) return NextResponse.json({ error: "Not found" }, { status: 404 });

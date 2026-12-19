@@ -1,3 +1,4 @@
+import { resolveIdParam } from "@/lib/human-ref";
 import { submitWithMissionDuplicateReview } from "@/lib/mission-submission-review";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
@@ -139,7 +140,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = resolveIdParam(getDb(), "M", rawId);
   const db = getDb();
   const row = db.prepare("SELECT * FROM missions WHERE id = ?").get(id);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -170,11 +172,12 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const { id } = await params;
+  const { id: rawId } = await params;
   const user = await getVerifiedFleetUser(request);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const id = resolveIdParam(getDb(), "M", rawId);
 
   const body = await request.json();
   const db = getDb();
