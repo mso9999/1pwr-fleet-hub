@@ -86,6 +86,10 @@ Add GitHub secret:
 
 Deploy workflow writes this secret into `/var/www/fleet-hub/.env`, and scheduled workflow `Draft Cleanup` runs daily to purge mission/trip drafts older than 30 days.
 
+## Unclosed trips and missions
+
+Trips and approved missions past their planned end that nobody closed out get two email reminders and are then archived (never deleted); the **Needs close-out** tile on `/vehicle-requests` lists them. Installed disabled: see [`docs/UNCLOSED_ARCHIVE.md`](docs/UNCLOSED_ARCHIVE.md). Dry run: `npm run unclosed:dry-run`. Tests: `npm test` runs every `test:*` script.
+
 ## Learn More
 
 - [Next.js Documentation](https://nextjs.org/docs)

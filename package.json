@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node scripts/run-all-tests.mjs",
     "validate-migration": "tsx scripts/validate-phase0-migration.ts",
     "ingest-maintenance": "tsx scripts/ingest-maintenance-history.ts",
     "migrate-d018": "tsx scripts/migrate-d018-from-xlsx.ts",
@@ -54,6 +55,11 @@
     "test:human-refs-backfill": "tsx scripts/test-human-refs-backfill.ts",
     "test:tile-next-action": "tsx scripts/test-tile-next-action.ts",
     "test:trip-permissions": "tsx scripts/test-trip-permissions.ts",
+    "test:unclosed-archive": "tsx scripts/test-unclosed-archive.ts",
+    "unclosed:dry-run": "tsx scripts/unclosed-archive.ts --dry-run",
+    "unclosed:run": "tsx scripts/unclosed-archive.ts",
+    "test:trip-cancel": "tsx scripts/test-trip-cancel.ts",
+    "test:unclosed-tile": "tsx scripts/test-unclosed-tile.ts",
     "test:provisional-driver": "tsx scripts/test-provisional-driver.ts"
   },
   "dependencies": {
