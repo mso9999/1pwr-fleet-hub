@@ -5,7 +5,7 @@ import {
   EHS_OPERATOR_AUTH_MEDIA_ENTITY,
 } from "@/lib/ehs-driver-media";
 import {
-  evaluateOperatorCompliance,
+  evaluateDriverAssignment,
   type EhsDriverRow,
   type EhsOperatorAuthorization,
 } from "@/lib/ehs-approved-drivers";
@@ -20,7 +20,7 @@ function operatorIsReadyForCategory(
   row: EhsDriverRow,
   category: OperatorCategoryCode,
   referenceNow: Date
-): boolean {
+) {
   const authorizations = db
     .prepare(
       `SELECT * FROM ehs_operator_authorizations WHERE operator_id = ?`
@@ -49,14 +49,14 @@ function operatorIsReadyForCategory(
     for (const r of mediaRows) trainingMediaCountByAuthId[r.id] = Number(r.c);
   }
 
-  return evaluateOperatorCompliance({
+  return evaluateDriverAssignment({
     row,
     authorizations,
     licenceMediaCount,
     trainingMediaCountByAuthId,
     category,
     referenceNow,
-  }).ready;
+  });
 }
 
 /**
@@ -76,10 +76,7 @@ export function isApprovedOperatorIdForCategory(
     )
     .get(organizationId, operatorId) as EhsDriverRow | undefined;
   if (!row) return false;
-  const categoryCode: OperatorCategoryCode = isKnownOperatorCategory(category)
-    ? category
-    : DEFAULT_OPERATOR_CATEGORY;
-  return operatorIsReadyForCategory(db, row, categoryCode, referenceNow);
+  return isKnownOperatorCategory(category) && operatorIsReadyForCategory(db, row, category, referenceNow).ready;
 }
 
 /**
@@ -123,9 +120,38 @@ export function isApprovedDriverForCategory(
     .get(organizationId, n) as EhsDriverRow | undefined;
   if (!row) return false;
 
-  const categoryCode: OperatorCategoryCode = isKnownOperatorCategory(category)
-    ? category
-    : DEFAULT_OPERATOR_CATEGORY;
+  return isKnownOperatorCategory(category) && operatorIsReadyForCategory(db, row, category, referenceNow).ready;
+}
 
-  return operatorIsReadyForCategory(db, row, categoryCode, referenceNow);
+
+/** Ordinary historical dispatch paths retain their overrides, but those cannot
+ * extend an issued provisional approval past these dates for a named operator. */
+export function issuedProvisionalDriverBlock(
+  db: Database, org: string, id: string,
+  options: { throughDate?: string; vehicleId?: string; vehicleClass?: string; now?: Date } = {},
+): string | null {
+  const { throughDate, vehicleId, now = new Date() } = options;
+  if (!id) return null;
+  const row = db.prepare("SELECT * FROM ehs_approved_drivers WHERE organization_id = ? AND id = ?")
+    .get(org, id) as EhsDriverRow | undefined;
+  if (!row?.provisional_issued_at) return null;
+  const current = operatorIsReadyForCategory(db, row, DEFAULT_OPERATOR_CATEGORY, now);
+  if (current.approval === "full") return null;
+  if (current.approval !== "provisional") {
+    return "This driver's provisional approval is no longer valid. Complete EHS approval or select another driver.";
+  }
+  const vehicle = vehicleId ? db.prepare("SELECT asset_class FROM vehicles WHERE id = ?")
+    .get(vehicleId) as { asset_class?: string } | undefined : undefined;
+  const vehicleClass = vehicleId ? vehicle?.asset_class : options.vehicleClass;
+  if ((vehicleId || vehicleClass) && !["4wd", "light-vehicle"].includes(String(vehicleClass || ""))) {
+    return "Provisional drivers can only be assigned to recorded light on-road fleet vehicles.";
+  }
+  if (throughDate) {
+    const end = new Date(/^\d{4}-\d{2}-\d{2}$/.test(throughDate) ? throughDate + "T23:59:59.999Z" : throughDate);
+    if (!Number.isFinite(end.getTime()) || (end > now &&
+      operatorIsReadyForCategory(db, row, DEFAULT_OPERATOR_CATEGORY, end).approval !== "provisional")) {
+      return "This driver's provisional approval or licence does not cover the planned trip end.";
+    }
+  }
+  return null;
 }

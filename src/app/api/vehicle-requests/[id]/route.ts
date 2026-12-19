@@ -10,7 +10,7 @@ import { recalculateVehicleRequestFuel } from "@/lib/vehicle-request-fuel";
 import { VR_SELECT_FIELDS, VR_FROM_JOIN } from "@/lib/vehicle-request-queries";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { requestorMayEditRequest } from "@/lib/vehicle-request-duplicates";
-import { isApprovedOperatorIdForCategory } from "@/lib/approved-drivers";
+import { isApprovedOperatorIdForCategory, issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { DEFAULT_OPERATOR_CATEGORY } from "@/lib/ehs-operator-categories";
 import { ASSET_CLASS } from "@/types";
 
@@ -55,7 +55,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const existing = db.prepare("SELECT * FROM vehicle_requests WHERE id = ?").get(id);
+  const existing = db.prepare("SELECT * FROM vehicle_requests WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const beforeSnap = vehicleRequestAudit(existing as Record<string, unknown>);
 
@@ -143,6 +143,15 @@ export async function PATCH(
       return NextResponse.json({ error: "Choose a valid vehicle type." }, { status: 400 });
     }
     body.requiredVehicleClass = cls;
+  }
+  if (body.designatedOperatorId !== undefined || body.departureDate !== undefined || body.returnDate !== undefined ||
+      body.requiredVehicleClass !== undefined || ["approved", "assigned"].includes(String(body.status || ""))) {
+    const blocked = issuedProvisionalDriverBlock(db, orgId,
+      String(body.designatedOperatorId === undefined ? (existing.designated_operator_id || "") : (body.designatedOperatorId || "")), {
+        throughDate: String(body.returnDate || existing.return_date || body.departureDate || existing.departure_date || ""),
+        vehicleClass: String(body.requiredVehicleClass || existing.required_vehicle_class || ""),
+      });
+    if (blocked) return NextResponse.json({ error: blocked, reason: "provisional_driver" }, { status: 409 });
   }
   if (body.designatedOperatorId !== undefined) {
     const op = String(body.designatedOperatorId || "").trim();

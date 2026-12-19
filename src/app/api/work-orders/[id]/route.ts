@@ -1,3 +1,4 @@
+import { defaultCurrencyForOrg } from "@/lib/org-currency";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -140,6 +141,7 @@ export async function GET(
   return NextResponse.json({
     ...wo,
     days_open: daysOpen,
+    work_order_currency: defaultCurrencyForOrg(db, String(wo.organization_id || "")),
     status_history: statusHistory,
     labor,
     po_links: poLinks,

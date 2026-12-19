@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
-import { isApprovedOperatorIdForCategory } from "@/lib/approved-drivers";
+import { isApprovedOperatorIdForCategory, issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { DEFAULT_OPERATOR_CATEGORY } from "@/lib/ehs-operator-categories";
 import { recalculateVehicleRequestFuel } from "@/lib/vehicle-request-fuel";
 import { VR_SELECT_FIELDS, VR_FROM_JOIN } from "@/lib/vehicle-request-queries";
@@ -99,6 +99,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const designatedOperatorIdRaw =
     typeof body.designatedOperatorId === "string" ? body.designatedOperatorId.trim() : "";
   const designatedOperatorId = designatedOperatorIdRaw || "";
+
+  const provisionalAtSubmit = issuedProvisionalDriverBlock(db, orgId, designatedOperatorId, {
+    throughDate: String(body.returnDate || body.departureDate || ""), vehicleClass: String(body.requiredVehicleClass || ""),
+  });
+  if (provisionalAtSubmit) return NextResponse.json({ error: provisionalAtSubmit, reason: "provisional_driver" }, { status: 409 });
 
   const driverApproved =
     !!designatedOperatorId &&
@@ -232,6 +237,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const destination = String(existingMission?.destination ?? body.destination ?? "");
   const departureDate = String(existingMission?.departure_date ?? body.departureDate ?? "");
   const returnDate = String(existingMission?.return_date ?? body.returnDate ?? "");
+  const provisionalMission = issuedProvisionalDriverBlock(db, orgId, designatedOperatorId, {
+    throughDate: returnDate || departureDate,
+    vehicleClass: String(existingMission?.required_vehicle_class || body.requiredVehicleClass || ""),
+  });
+  if (provisionalMission) return NextResponse.json({ error: provisionalMission, reason: "provisional_driver" }, { status: 409 });
   const passengersDefault = String(existingMission?.passengers ?? "");
   const loadoutDefault = String(existingMission?.loadout_summary ?? "");
 
@@ -247,12 +257,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const insertWithDuplicateCheck = db.transaction((): InsertDecision => {
     const decision: InsertDecision = missionId
-      ? decideMissionRequestInsert(findOpenMissionRequests(db, missionId), resolution, separateReasonRaw)
+      ? decideMissionRequestInsert(findOpenMissionRequests(db, missionId), resolution, separateReasonRaw, {
+          id: String(body.replaceRequestId || ""),
+          actorId: user.id,
+          updatedAt: typeof body.replaceRequestUpdatedAt === "string" ? body.replaceRequestUpdatedAt : undefined,
+        })
       : { ok: true, supersedeIds: [], separateReason: null };
     if (!decision.ok) return decision;
-    if (decision.supersedeIds.length > 0) {
-      supersedeRequests(db, decision.supersedeIds, orgId, actorFrom(user), now);
-    }
     db.prepare(`
       INSERT INTO vehicle_requests (
         id, organization_id, mission_id, requested_by_id, requested_by_name, requested_for,
@@ -289,6 +300,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       now,
       now
     );
+    if (decision.supersedeIds.length > 0) {
+      supersedeRequests(db, decision.supersedeIds, orgId, actorFrom(user), now);
+    }
     return decision;
   });
 

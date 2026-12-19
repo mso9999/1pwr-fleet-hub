@@ -18,7 +18,7 @@ import {
 } from "@/lib/trip-route";
 import { buildMissionFuelSnapshot, type MissionFuelSnapshot } from "@/lib/fuel-estimate";
 import { normalizeFuelDisposition } from "@/lib/fuel-calculator";
-import { findSimilarActiveMissions } from "@/lib/mission-duplicates";
+import { submitWithMissionDuplicateReview } from "@/lib/mission-submission-review";
 
 export const runtime = "nodejs";
 
@@ -323,27 +323,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     })
   );
 
-  if (initialApprovalStatus === "pending" && !body.acknowledgeSimilarMission) {
-    const similar = findSimilarActiveMissions(db, {
-      organizationId,
-      createdById: user.id,
-      destination,
-      departureDate: String(body.departureDate || ""),
-      returnDate: String(body.returnDate || ""),
-    });
-    if (similar.length > 0) {
-      return NextResponse.json(
-        {
-          code: "similar_mission_exists",
-          error:
-            "You already have a pending or approved mission with the same destination and overlapping dates. Edit or withdraw that mission instead of filing another copy.",
-          missions: similar,
-        },
-        { status: 409 }
-      );
-    }
-  }
-
   const fuel = await buildMissionFuelSnapshot(db, {
     organizationId,
     transportMode,
@@ -366,7 +345,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     clientSnapshot: (body.fuel as Partial<MissionFuelSnapshot> | undefined) ?? null,
   });
 
-  const id = insertPlannedMission(db, {
+  const write = () => insertPlannedMission(db, {
     organizationId,
     title: String(body.title || ""),
     destination,
@@ -398,6 +377,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     fuel,
   });
 
+  const result = initialApprovalStatus === "pending"
+    ? submitWithMissionDuplicateReview(db, {
+        organizationId, createdById: user.id, title: String(body.title || ""), destination, departureLocation,
+        departureDate: String(body.departureDate || ""), returnDate: String(body.returnDate || ""),
+      }, body.duplicateReview, actorFrom(user), write)
+    : { ok: true as const, id: write(), replacedId: undefined, separateReason: undefined };
+  if (!result.ok) return NextResponse.json(result.review, { status: 409 });
+  const { id } = result;
   const row = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
   recordMutation(db, {
     entityType: "mission",
@@ -415,7 +402,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       crew_size: row.crew_size,
       personnel_manifest_count: namedPeople.length,
       stop_count: stops.length,
+      replacedMissionId: result.replacedId,
     },
+    reason: result.separateReason ? `Separate mission: ${result.separateReason}` : undefined,
   });
   if (initialApprovalStatus === "pending") {
     // Approvers are pull-only today — email them so a submission never sits

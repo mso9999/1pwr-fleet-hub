@@ -41,12 +41,12 @@ function insert(id: string, missionId: string | null, status = "requested", vehi
 }
 
 /** Mirrors the POST transaction: check, optionally supersede, then insert. */
-function submit(id: string, missionId: string, resolution?: string, reason?: string) {
+function submit(id: string, missionId: string, resolution?: string, reason?: string, replaceId?: string) {
   return db.transaction(() => {
-    const decision = decideMissionRequestInsert(findOpenMissionRequests(db, missionId), resolution, reason);
+    const decision = decideMissionRequestInsert(findOpenMissionRequests(db, missionId), resolution, reason, { id: replaceId || "", actorId: actor.id, updatedAt: "" });
     if (!decision.ok) return decision;
-    if (decision.supersedeIds.length > 0) supersedeRequests(db, decision.supersedeIds, "1pwr_lesotho", actor, "2026-10-06T10:00:00Z");
     insert(id, missionId);
+    if (decision.supersedeIds.length > 0) supersedeRequests(db, decision.supersedeIds, "1pwr_lesotho", actor, "2026-10-06T10:00:00Z");
     return decision;
   }).immediate();
 }
@@ -85,20 +85,20 @@ if (separate.ok) assert.equal(separate.separateReason, "second vehicle for the c
 assert.equal(status("vr-1"), "requested");
 assert.equal(status("vr-2"), "requested");
 
-// Supersede cancels every unallocated open request and leaves only the new one.
-const replaced = submit("vr-3", "m-tlh", "supersede");
+// Replace only the selected, own unallocated row.
+const replaced = submit("vr-3", "m-tlh", "supersede", undefined, "vr-1");
 assert.equal(replaced.ok, true);
 assert.equal(status("vr-1"), "cancelled");
-assert.equal(status("vr-2"), "cancelled");
+assert.equal(status("vr-2"), "requested");
 assert.equal(status("vr-3"), "requested");
 const reason = db.prepare("SELECT rejection_reason FROM vehicle_requests WHERE id = 'vr-1'").get() as { rejection_reason: string };
 assert.equal(reason.rejection_reason, SUPERSEDE_REASON);
 const audit = db.prepare("SELECT COUNT(*) AS n FROM record_mutation_log WHERE action = 'allocation_cancel'").get() as { n: number };
-assert.equal(audit.n, 2);
+assert.equal(audit.n, 1);
 
 // A request that already has a vehicle is not replaced by starting over.
 insert("vr-alloc", "m-alloc", "assigned", "veh-jmc");
-const refused = submit("vr-4", "m-alloc", "supersede");
+const refused = submit("vr-4", "m-alloc", "supersede", undefined, "vr-alloc");
 assert.equal(refused.ok, false);
 if (!refused.ok) assert.equal(refused.body.code, "open_request_allocated");
 assert.equal(status("vr-alloc"), "assigned");
@@ -111,9 +111,20 @@ assert.equal(submit("vr-4", "m-alloc", "separate", "second vehicle for the crew"
 // Supersede with a mix keeps the allocated one and cancels the rest.
 insert("vr-mix-a", "m-mix", "assigned", "veh-jmc");
 insert("vr-mix-b", "m-mix");
-assert.equal(submit("vr-mix-c", "m-mix", "supersede").ok, true);
+assert.equal(submit("vr-mix-c", "m-mix", "supersede", undefined, "vr-mix-b").ok, true);
 assert.equal(status("vr-mix-a"), "assigned");
 assert.equal(status("vr-mix-b"), "cancelled");
+
+insert("vr-other", "m-shared");
+db.prepare("UPDATE vehicle_requests SET requested_by_id = 'u2' WHERE id = 'vr-other'").run();
+assert.equal(submit("vr-not-allowed", "m-shared", "supersede", undefined, "vr-other").ok, false);
+assert.equal(status("vr-other"), "requested");
+assert.equal(submit("vr-not-allowed", "m-shared", "supersede").ok, false);
+insert("vr-stale", "m-stale");
+db.prepare("UPDATE vehicle_requests SET updated_at = '2026-12-18T11:30:00Z' WHERE id = 'vr-stale'").run();
+assert.equal(submit("vr-not-allowed", "m-stale", "supersede", undefined, "vr-stale").ok, false);
+assert.equal(status("vr-stale"), "requested");
+
 
 // Closed requests do not trigger the prompt.
 insert("vr-old", "m-closed", "cancelled");
