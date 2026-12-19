@@ -60,6 +60,75 @@ export function recordReminder(
   });
 }
 
+export const UNCLOSED_REQUEST_CANCEL_ACTION = "unclosed_archive_request_cancel";
+
+function unassignedOpenRequests(
+  db: Database.Database,
+  missionId: string,
+): Array<{ id: string; organizationId: string; status: string }> {
+  const rows = db
+    .prepare(
+      "SELECT id, organization_id, status FROM vehicle_requests " +
+      "WHERE mission_id = ? AND lower(status) IN ('requested', 'approved') " +
+      "AND trim(COALESCE(assigned_vehicle_id, '')) = ''",
+    )
+    .all(missionId) as Array<{ id: string; organization_id: string | null; status: string | null }>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    organizationId: String(r.organization_id || ""),
+    status: String(r.status || "requested").toLowerCase(),
+  }));
+}
+
+/** Reopen the unassigned requests that archiving this mission cancelled, if nothing changed them since. */
+function reopenRequestsCancelledByArchive(db: Database.Database, missionId: string, nowIso: string, actor: MutationActor): string[] {
+  const rows = db
+    .prepare(
+      "SELECT id, organization_id FROM vehicle_requests " +
+      "WHERE mission_id = ? AND lower(status) = 'cancelled' AND rejection_reason = ? " +
+      "AND trim(COALESCE(assigned_vehicle_id, '')) = ''",
+    )
+    .all(missionId, UNCLOSED_ARCHIVE_REASON) as Array<{ id: string; organization_id: string | null }>;
+  const reopened: string[] = [];
+  for (const row of rows) {
+    const last = db
+      .prepare(
+        "SELECT action, before_json FROM record_mutation_log " +
+        "WHERE entity_type = 'vehicle_request' AND entity_id = ? " +
+        "AND action IN (?, 'allocation_cancel') " +
+        "ORDER BY rowid DESC LIMIT 1",
+      )
+      .get(row.id, UNCLOSED_REQUEST_CANCEL_ACTION) as { action: string; before_json: string } | undefined;
+    if (!last || last.action !== UNCLOSED_REQUEST_CANCEL_ACTION) continue;
+    let prev = "requested";
+    try {
+      const b = JSON.parse(last.before_json || "{}") as { status?: string };
+      if (b.status && ["requested", "approved"].includes(b.status.toLowerCase())) prev = b.status.toLowerCase();
+    } catch {
+      /* fall back to requested */
+    }
+    const res = db
+      .prepare(
+        "UPDATE vehicle_requests SET status = ?, rejection_reason = '', updated_at = ? " +
+        "WHERE id = ? AND lower(status) = 'cancelled'",
+      )
+      .run(prev, nowIso, row.id);
+    if (res.changes !== 1) continue;
+    reopened.push(row.id);
+    recordMutation(db, {
+      entityType: "vehicle_request",
+      entityId: row.id,
+      organizationId: String(row.organization_id || ""),
+      action: "unclosed_restore_request_reopen",
+      actor,
+      reason: "Reopened: mission " + missionId + " reactivated.",
+      before: { status: "cancelled" },
+      after: { status: prev, missionId },
+    });
+  }
+  return reopened;
+}
+
 export interface ArchiveResult {
   archived: boolean;
   /** Missions archived together with a trip. */
@@ -115,7 +184,24 @@ export function archiveUnclosed(
         if (m.changes > 0) cascaded = missionId;
       }
     } else {
+      // Remember which unassigned requests this archive cancels (and their status before) so
+      // Reactivate can reopen exactly those, not requests cancelled by hand earlier.
+      const open = unassignedOpenRequests(db, id);
       closeUnallocatedRequests(db, id, UNCLOSED_ARCHIVE_REASON, nowIso);
+      for (const req of open) {
+        const after = db.prepare("SELECT status FROM vehicle_requests WHERE id = ?").get(req.id) as { status?: string } | undefined;
+        if (String(after?.status || "").toLowerCase() !== "cancelled") continue;
+        recordMutation(db, {
+          entityType: "vehicle_request",
+          entityId: req.id,
+          organizationId: req.organizationId,
+          action: UNCLOSED_REQUEST_CANCEL_ACTION,
+          actor: SYSTEM_ACTOR,
+          reason: UNCLOSED_ARCHIVE_REASON,
+          before: { status: req.status },
+          after: { status: "cancelled", missionId: id, archivedAt: nowIso },
+        });
+      }
     }
 
     const org = orgOf(db, kind, id);
@@ -161,6 +247,8 @@ export interface RestoreResult {
   restored: boolean;
   /** Ids of the other record (trip or mission) restored with this one. */
   alsoRestored: string[];
+  /** Unassigned vehicle requests reopened because archiving had cancelled them. */
+  reopenedRequestIds?: string[];
 }
 
 function restoreOne(db: Database.Database, kind: UnclosedKind, id: string, nowIso: string, actor: MutationActor, reason: string): boolean {
@@ -218,7 +306,11 @@ export function restoreUnclosed(
       const missionId = String(trip?.mission_id || "").trim();
       if (missionId && restoreOne(db, "mission", missionId, nowIso, actor, reason)) also.push(missionId);
     }
-    return { restored: true, alsoRestored: also };
+    // Reopen unassigned vehicle requests that archiving cancelled (no-trip missions).
+    const missionIds = kind === "mission" ? [id] : also;
+    const reopened: string[] = [];
+    for (const mid of missionIds) reopened.push(...reopenRequestsCancelledByArchive(db, mid, nowIso, actor));
+    return { restored: true, alsoRestored: also, reopenedRequestIds: reopened };
   });
   return tx();
 }

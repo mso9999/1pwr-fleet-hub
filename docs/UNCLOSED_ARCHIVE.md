@@ -26,7 +26,7 @@ Calendar days (UTC days, like the other stale jobs), counted from the planned en
 | Archive | end + 21 days **and** 11 days after the 2nd was delivered | 2nd reminder delivered, `FM_UNCLOSED_ARCHIVE_ENABLED=1` |
 
 - At most one stage per item per run. Items already overdue when this ships get the 1st reminder on the first run and then follow the same gaps, so nobody is archived without two delivered reminders and the full gaps.
-- A reminder counts only when `sendMail` returned ok for at least one recipient. Without `FM_SMTP_*` nothing is recorded as sent ("not delivered" is logged) and nothing is ever archived. A failed send is retried on the next run.
+- A reminder counts only when `sendMail` returned ok for at least one recipient. WhatsApp group reminders are sent alongside email when enabled, but a WhatsApp post never counts as delivered on its own (so a WhatsApp-only post while SMTP is missing or every email fails does not advance the reminder or archive stage), and a skipped WhatsApp result such as WA_BRIDGE_DRY_RUN=1 is never counted as sent. Without `FM_SMTP_*` nothing is recorded as sent ("not delivered" is logged) and nothing is ever archived. A failed send is retried on the next run.
 - At most `FM_UNCLOSED_MAX_PER_RUN` items per run (archive first, then 2nd reminders, then 1st; most overdue first). The rest wait for the next day.
 - **Reactivate** (fleet management) restores the previous status, clears the reminders and restarts the 3/10/21-day clock from that day, so the item is not archived again at once.
 - Running twice on the same day does nothing the second time.

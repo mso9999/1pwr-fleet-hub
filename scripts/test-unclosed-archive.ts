@@ -534,6 +534,75 @@ async function main(): Promise<void> {
     assert.equal(crypto.createHash("sha256").update(fs.readFileSync(legacyPath)).digest("hex"), legacyHash, "dry-run leaves a pre-migration DB untouched");
   }
 
+  // ---------- B1: WhatsApp alone (dry-run bridge or failed email) never marks a reminder delivered ----------
+  {
+    mission(db, "m-b1-dry", { end: "2027-05-01", org: ORG });
+    mission(db, "m-b1-waonly", { end: "2027-05-01", org: ORG });
+    // Dry-run WhatsApp bridge ({ok:true, skipped:"dry-run"}) with every email failing.
+    const failing = mailer([], true);
+    const dry = await runUnclosedArchive(db, {
+      now: at("2027-05-10T07:00:00Z"),
+      sendMail: failing.fn,
+      sendWhatsApp: async () => ({ ok: true, skipped: "dry-run" }),
+      archiveEnabled: false,
+      ...base,
+    });
+    assert.equal(col(db, "missions", "m-b1-dry", "unclosed_notice1_at"), null, "dry-run WhatsApp must not record the 1st reminder");
+    assert.equal(dry.items.find((i) => i.id === "m-b1-dry")?.outcome, "not_delivered");
+    assert.equal(dry.whatsappSent, 0, "a skipped WhatsApp result is not a send");
+
+    // Real WhatsApp group post succeeds but SMTP is not configured: still not delivered.
+    let waCalls = 0;
+    const waOnly = await runUnclosedArchive(db, {
+      now: at("2027-05-11T07:00:00Z"),
+      sendWhatsApp: async () => { waCalls += 1; return { ok: true }; },
+      archiveEnabled: false,
+      ...base,
+    });
+    assert.equal(waOnly.mailAvailable, false);
+    assert.equal(col(db, "missions", "m-b1-waonly", "unclosed_notice1_at"), null, "WhatsApp-only post must not record the 1st reminder");
+    assert.equal(waOnly.remindersDelivered, 0);
+
+    // Email works again: reminder is delivered (WhatsApp still sent alongside).
+    const ok = mailer();
+    const good = await runUnclosedArchive(db, {
+      now: at("2027-05-12T07:00:00Z"),
+      sendMail: ok.fn,
+      sendWhatsApp: async () => ({ ok: true }),
+      archiveEnabled: false,
+      ...base,
+    });
+    assert.equal(typeof col(db, "missions", "m-b1-dry", "unclosed_notice1_at"), "string", "email delivery records the reminder");
+    assert.ok(good.remindersDelivered >= 1);
+  }
+
+  // ---------- B2: reactivating an archived no-trip mission reopens the requests the archive cancelled ----------
+  {
+    const actor = { id: "u-fleet", name: "Fleet Lead", role: "fleet_lead", department: "" };
+    mission(db, "m-b2", { end: "2027-06-01", org: ORG });
+    const ins = db.prepare(
+      "INSERT INTO vehicle_requests (id, organization_id, requested_by_id, purpose, destination, departure_date, status, mission_id, assigned_vehicle_id, rejection_reason) " +
+      "VALUES (?, ?, 'u-req', 'Mission m-b2', 'Tosing', '2027-06-01', ?, 'm-b2', ?, ?)",
+    );
+    ins.run("vr-b2-open", ORG, "approved", null, "");
+    ins.run("vr-b2-manual", ORG, "cancelled", null, "Cancelled by requester");
+    ins.run("vr-b2-assigned", ORG, "approved", VEH, "");
+
+    const detail = { plannedEnd: "2027-06-01", daysOverdue: 30, recipients: 1, delivered: true, departed: false };
+    assert.equal(archiveUnclosed(db, "mission", "m-b2", "2027-07-05T07:00:00Z", detail).archived, true);
+    assert.equal(col(db, "missions", "m-b2", "lifecycle_status"), "archived_unclosed");
+    assert.equal(col(db, "vehicle_requests", "vr-b2-open", "status"), "cancelled", "archive cancels the unassigned request");
+
+    const r = restoreUnclosed(db, "mission", "m-b2", "2027-07-06T07:00:00Z", actor, "still needed");
+    assert.equal(r.restored, true);
+    assert.deepEqual(r.reopenedRequestIds, ["vr-b2-open"]);
+    assert.equal(col(db, "missions", "m-b2", "lifecycle_status"), "active");
+    assert.equal(col(db, "vehicle_requests", "vr-b2-open", "status"), "approved", "reactivating reopens the request with its previous status");
+    assert.equal(col(db, "vehicle_requests", "vr-b2-open", "rejection_reason"), "");
+    assert.equal(col(db, "vehicle_requests", "vr-b2-manual", "status"), "cancelled", "a request cancelled by hand earlier stays cancelled");
+    assert.equal(col(db, "vehicle_requests", "vr-b2-assigned", "status"), "approved", "assigned request untouched");
+  }
+
   // ---------- the job and its helpers never delete ----------
   for (const f of ["unclosed-archive-job.ts", "unclosed-actions.ts", "unclosed-candidates.ts", "unclosed-archive.ts", "unclosed-email.ts", "unclosed-schema.ts"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", "src", "lib", f), "utf8");

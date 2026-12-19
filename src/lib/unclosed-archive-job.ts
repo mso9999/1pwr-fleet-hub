@@ -5,7 +5,9 @@
  * pure function the Needs close-out tile reads.
  *
  * Safety rules:
- *  - a reminder counts only when sendMail returned ok for at least one recipient;
+ *  - a reminder counts only when sendMail returned ok for at least one recipient. WhatsApp group
+ *    posts are sent alongside email but never count as delivered on their own, and a WhatsApp
+ *    result with skipped (e.g. WA_BRIDGE_DRY_RUN=1) is never counted as sent;
  *  - without a mail channel nothing is recorded as sent and nothing is ever archived;
  *  - archiving also needs FM_UNCLOSED_ARCHIVE_ENABLED=1 (default off: the job only reminds);
  *  - dryRun reads only: no email, no database write.
@@ -205,7 +207,6 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
   const mailAvailable = opts.sendMail ? true : mailerConfigured();
   const wa: SendWhatsAppFn = opts.sendWhatsApp ?? sendUnclosedWhatsApp;
   const whatsappAvailable = whatsappEnabled && (opts.sendWhatsApp ? true : whatsappBridgeConfigured());
-  const anyChannelAvailable = mailAvailable || whatsappAvailable;
   const baseUrl = opts.baseUrl || process.env.FLEET_PUBLIC_BASE_URL || "https://fm.1pwrafrica.com";
 
   const summary: UnclosedRunSummary = {
@@ -260,14 +261,15 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
     return { due: d, detail, recipients: recipientsFor(db, d.c, detail, d.stage), delivered: false, outcome: "not_delivered" };
   });
 
-  // Archive needs the feature switch and at least one working notification channel; otherwise it is a no-op.
+  // Archive needs the feature switch and a working mail channel (only email delivery advances reminders);
+  // otherwise it is a no-op.
   const sendable = work.filter((w) => {
     if (w.due.stage !== "archive") return true;
     if (!archiveEnabled) {
       w.outcome = "archive_disabled";
       return false;
     }
-    if (!anyChannelAvailable) {
+    if (!mailAvailable) {
       w.outcome = "mail_unavailable";
       return false;
     }
@@ -278,7 +280,7 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
     for (const w of sendable) {
       w.outcome = w.due.stage === "remind1" ? "would_remind1" : w.due.stage === "remind2" ? "would_remind2" : "would_archive";
     }
-  } else if (!anyChannelAvailable) {
+  } else if (!mailAvailable) {
     for (const w of sendable) w.outcome = "mail_unavailable";
     summary.remindersNotDelivered += sendable.length;
     if (sendable.length > 0) {
@@ -355,10 +357,11 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
 
 ${body}`,
         });
-        if (result.ok) {
+        // WhatsApp is an extra channel next to email: it never marks a reminder delivered by itself,
+        // and a skipped result (dry-run bridge) is not a real send.
+        if (result.ok && !result.skipped) {
           summary.whatsappSent += 1;
-          for (const i of wg.items) reached.set(i.w, (reached.get(i.w) ?? 0) + 1);
-        } else {
+        } else if (!result.ok) {
           summary.whatsappFailures += 1;
         }
       }
