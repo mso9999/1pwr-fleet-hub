@@ -27,13 +27,18 @@ async function testCheckEndpoint() {
   const dir = fs.mkdtempSync(path.join(process.cwd(), ".fleet-toolkit-test-"));
   process.env.DB_PATH = path.join(dir, "test.db");
   try {
-    const [{ getDb }, { insertPlannedMission }, { organizationCalendarDate, missionSelectionId }, { POST }, { NextRequest }] = await Promise.all([
-      import("../src/lib/db"),
-      import("../src/lib/missions"),
-      import("../src/lib/eligible-for-departure"),
-      import("../src/app/api/driver-vehicle-checks/route"),
-      import("next/server"),
-    ]);
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const authPath = require.resolve("../src/lib/server-auth");
+    const realAuth = require(authPath);
+    let currentUser: { id: string; email: string; name: string; role: string; department: string; organizationId: string } | null = null;
+    require.cache[authPath]!.exports = { ...realAuth, getVerifiedFleetUser: async () => currentUser };
+    const { getDb } = require("../src/lib/db") as typeof import("../src/lib/db");
+    const { insertPlannedMission } = require("../src/lib/missions") as typeof import("../src/lib/missions");
+    const { organizationCalendarDate, missionSelectionId } = require("../src/lib/eligible-for-departure") as typeof import("../src/lib/eligible-for-departure");
+    const { POST } = require("../src/app/api/driver-vehicle-checks/route") as typeof import("../src/app/api/driver-vehicle-checks/route");
+    const { PATCH, DELETE } = require("../src/app/api/driver-vehicle-checks/[id]/route") as typeof import("../src/app/api/driver-vehicle-checks/[id]/route");
+    const { NextRequest } = require("next/server") as typeof import("next/server");
+    /* eslint-enable @typescript-eslint/no-require-imports */
     const db = getDb();
     try {
       const organizationId = "1pwr_lesotho";
@@ -51,6 +56,20 @@ async function testCheckEndpoint() {
       const submit = (fields: Record<string, unknown>) => POST(new NextRequest("http://localhost/api/driver-vehicle-checks", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...base, ...fields }),
       }));
+      // Unauthenticated writes to driver-vehicle-checks must return 401 before touching DB.
+      assert.equal((await submit({ officeCoverage: "within" })).status, 401);
+      assert.equal(
+        (await PATCH(new NextRequest("http://localhost/api/driver-vehicle-checks/any", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }), { params: Promise.resolve({ id: "any" }) })).status,
+        401,
+      );
+      assert.equal(
+        (await DELETE(new NextRequest("http://localhost/api/driver-vehicle-checks/any", { method: "DELETE" }), { params: Promise.resolve({ id: "any" }) })).status,
+        401,
+      );
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM driver_vehicle_checks").pluck().get(), 0);
+
+      currentUser = { id: "u-tester", email: "tester@1pwr.test", name: "Toolkit Tester", role: "driver", department: "Fleet", organizationId };
+
       for (const fields of [{}, { officeCoverage: "outside" }, { officeCoverage: "unknown", officeToolkitChecks: { ...all, adjustableWrench: false } }]) {
         const response = await submit(fields);
         assert.equal(response.status, 400);
