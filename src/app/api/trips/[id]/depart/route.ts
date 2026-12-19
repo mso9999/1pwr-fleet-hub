@@ -1,5 +1,7 @@
 import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
+import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
+import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { START_TRIP_FORBIDDEN, canStartTrip } from "@/lib/trip-permissions";
@@ -103,6 +105,21 @@ export async function POST(
   }
 
   const now = new Date().toISOString();
+  const check = db.prepare(`SELECT driver_id FROM driver_vehicle_checks
+    WHERE organization_id = ? AND vehicle_id = ? AND trip_id = ? AND direction = 'departing'
+    ORDER BY created_at DESC LIMIT 1`).get(organizationId, vehicleId, id) as { driver_id?: string } | undefined;
+  const missionWindow = db.prepare("SELECT return_date FROM missions WHERE id = ?")
+    .get(missionId) as { return_date?: string } | undefined;
+  for (const operatorId of new Set([String(trip.driver_id || ""), check?.driver_id || ""])) {
+    const blocked = issuedProvisionalDriverBlock(db, organizationId, operatorId, {
+      vehicleId, throughDate: String(trip.expected_return_at || missionWindow?.return_date || ""), now: new Date(now),
+    });
+    if (blocked) return NextResponse.json({ error: blocked, reason: "provisional_driver" }, { status: 409 });
+  }
+  if (check?.driver_id) {
+    const gate = evaluateTransmissionGate(db, { organizationId, vehicleId, operatorId: check.driver_id });
+    if (gate.status === "blocked") return NextResponse.json({ error: gate.detail, reason: "transmission_scope" }, { status: 409 });
+  }
 
   // --- Optional backdating ------------------------------------------------
   // If the caller supplies a `departedAt` ISO string, use that as the

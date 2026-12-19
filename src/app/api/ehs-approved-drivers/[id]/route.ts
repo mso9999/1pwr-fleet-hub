@@ -94,8 +94,12 @@ function rowWithMeta(db: ReturnType<typeof getDb>, row: Record<string, unknown>)
     };
   });
 
+  const publicRow = { ...row };
+  delete publicRow.provisional_reason;
+  delete publicRow.provisional_issued_by;
+  delete publicRow.provisional_licence_basis;
   return {
-    ...row,
+    ...publicRow,
     license_media_count: licenceMediaCount,
     fully_compliant: perCategory["fleet_vehicle_onroad"]?.ready ?? false,
     attestation: {
@@ -239,6 +243,9 @@ export async function DELETE(
   const existing = db
     .prepare("SELECT * FROM ehs_approved_drivers WHERE id = ?")
     .get(id) as Record<string, unknown> | undefined;
+  if (existing?.provisional_issued_at) {
+    return NextResponse.json({ error: "This record has provisional approval history. Suspend it instead of deleting it." }, { status: 409 });
+  }
   const r = db.prepare("DELETE FROM ehs_approved_drivers WHERE id = ?").run(id);
   if (r.changes === 0) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
