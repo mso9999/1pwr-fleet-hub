@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth-context";
 import { navDataTutorialHref } from "@/lib/tutorial-steps";
@@ -12,52 +12,9 @@ import { useLocaleContext } from "@/i18n/locale-context";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { FleetTriageLoginPrompt } from "@/components/FleetTriageLoginPrompt";
 import { WhatsNewDialog } from "@/components/WhatsNewDialog";
+import { NAV_GROUPS, NAV_ITEMS, NEXUS_HOME, SIDEBAR_KEY, activeNavHref, type NavItem } from "@/lib/app-nav";
 
-const NAV_ITEMS = [
-  { href: "/", labelKey: "nav.dashboard", icon: "grid" },
-  { href: "/map", labelKey: "nav.fleetMap", icon: "map" },
-  { href: "/vehicles", labelKey: "nav.vehicles", icon: "truck" },
-  { href: "/trips", labelKey: "nav.trips", icon: "route" },
-  { href: "/fleet-reservations", labelKey: "nav.fleetReservations", icon: "calendar" },
-  { href: "/vehicle-checks", labelKey: "nav.vehicleChecks", icon: "shield" },
-  { href: "/ehs-approved-drivers", labelKey: "nav.ehsApprovedDrivers", icon: "idCard" },
-  { href: "/fm-quiz", labelKey: "nav.fmAppQuiz", icon: "clipboard" },
-  { href: "/work-orders", labelKey: "nav.workOrders", icon: "wrench" },
-  { href: "/maintenance", labelKey: "nav.maintenance", icon: "calendar" },
-  { href: "/mechanics", labelKey: "nav.mechanics", icon: "users" },
-  { href: "/triage", labelKey: "nav.triage", icon: "scale" },
-  { href: "/vehicle-requests", labelKey: "nav.requests", icon: "inbox" },
-  { href: "/fuel-calculator", labelKey: "nav.fuelCalculator", icon: "wallet" },
-  { href: "/vehicle-country-changes", labelKey: "nav.countryTransfers", icon: "globe" },
-  {
-    href: "/personal-vehicle-reimbursement",
-    labelKey: "nav.personalVehicleReimbursement",
-    icon: "wallet",
-  },
-  { href: "/daily-update", labelKey: "nav.dailyUpdate", icon: "document" },
-  { href: "/tco", labelKey: "nav.tcoAnalytics", icon: "trending" },
-  { href: "/reports", labelKey: "nav.reports", icon: "chart" },
-  { href: "/inspections", labelKey: "nav.inspections", icon: "clipboard" },
-  { href: "/guide", labelKey: "nav.userGuide", icon: "book" },
-  { href: "/report-issue", labelKey: "nav.reportIssue", icon: "alert" },
-  { href: "/admin", labelKey: "nav.admin", icon: "settings" },
-] as const;
-
-function navItemMatchesPath(
-  pathname: string,
-  item: (typeof NAV_ITEMS)[number]
-): boolean {
-  return (
-    item.href === pathname ||
-    (item.href !== "/" &&
-      (item.href === "/guide" ? pathname.startsWith("/guide") : pathname.startsWith(item.href)))
-  );
-}
-
-function navItemVisible(
-  _item: (typeof NAV_ITEMS)[number],
-  _user: { role: string; department?: string } | null
-): boolean {
+function navItemVisible(_item: NavItem, _user: { role: string; department?: string } | null): boolean {
   // Every sidebar item is visible to any signed-in user today. Individual pages still
   // enforce their own role gates server-side; this keeps discovery simple (e.g. drivers
   // can find Approved drivers (EHS) to confirm their status).
@@ -65,7 +22,7 @@ function navItemVisible(
 }
 
 function NavIcon({ icon, className }: { icon: string; className?: string }): React.ReactElement {
-  const c = cn("w-5 h-5", className);
+  const c = cn("w-4 h-4 shrink-0", className);
   switch (icon) {
     case "grid":
       return (
@@ -198,10 +155,33 @@ function NavIcon({ icon, className }: { icon: string; className?: string }): Rea
 
 interface OrgOption { id: string; name: string; code: string; }
 
+// Sidebar rail preference: per browser, read after hydration (server snapshot = expanded).
+const sidebarListeners = new Set<() => void>();
+function subscribeSidebar(listener: () => void): () => void {
+  sidebarListeners.add(listener);
+  return () => sidebarListeners.delete(listener);
+}
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeSidebarCollapsed(next: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
+  } catch {
+    /* storage unavailable: preference lasts until reload */
+  }
+  sidebarListeners.forEach((l) => l());
+}
+
 export function AppShell({ children }: { children: React.ReactNode }): React.ReactElement {
   const [primerBlocking, setPrimerBlocking] = useState(true);
   const pathname = usePathname();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
   const { user, organizationId, setOrganizationId, signOut } = useAuth();
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const { t } = useLocaleContext();
@@ -210,8 +190,19 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
     fetch("/api/organizations").then((r) => r.json()).then(setOrgs).catch(() => {});
   }, []);
 
-  const visibleNavItems = NAV_ITEMS.filter((i) => navItemVisible(i, user));
-  const navMatch = visibleNavItems.find((i) => navItemMatchesPath(pathname, i));
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isMobileOpen]);
+
+  const toggleCollapsed = () => writeSidebarCollapsed(!collapsed);
+
+  const activeHref = activeNavHref(pathname);
+  const navMatch = NAV_ITEMS.find((i) => i.href === activeHref);
   const pageTitle = pathname.startsWith("/ehs-approved-drivers")
     ? t("header.ehsApprovedDrivers")
     : pathname.startsWith("/guide/inspections")
@@ -234,104 +225,158 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
                     ? t(navMatch.labelKey)
                     : t("nav.dashboard");
 
+  // On mobile the drawer always shows labels; the rail applies from md up.
+  const rail = collapsed && !isMobileOpen;
+
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-screen overflow-hidden bg-nx-canvas text-nx-text">
       {isMobileOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/50 md:hidden"
+          aria-hidden
           onClick={() => setIsMobileOpen(false)}
         />
       )}
 
       <aside
+        aria-label={t("shell.mainNavigation")}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-800 text-slate-200 transition-transform duration-200 md:relative md:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-slate-800 text-slate-200 transition-[transform,width] duration-150 md:relative md:translate-x-0",
+          rail ? "md:w-[var(--nx-sidebar-w-collapsed)]" : "md:w-[var(--nx-sidebar-w)]",
           isMobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="flex h-16 items-center gap-3 border-b border-slate-700 px-5">
-          <Image src="/logo.png" alt="1PWR" width={36} height={36} className="rounded-lg" />
-          <div>
-            <div className="font-semibold text-white text-sm">{t("brand.title")}</div>
-            <div className="text-xs text-slate-400">{t("brand.subtitle")}</div>
-          </div>
+        <div className={cn("flex h-12 shrink-0 items-center gap-2.5 border-b border-white/10", rail ? "justify-center px-2" : "px-3")}>
+          <Image src="/logo.png" alt="1PWR" width={28} height={28} className="rounded-md" />
+          {!rail && (
+            <div className="min-w-0">
+              <div className="truncate text-[13px] font-semibold leading-[18px] text-white">{t("brand.title")}</div>
+              <div className="truncate text-[12px] leading-4 text-slate-400">{t("brand.subtitle")}</div>
+            </div>
+          )}
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
-          <ul className="space-y-1">
-            {visibleNavItems.map((item) => {
-              const isActive = navItemMatchesPath(pathname, item);
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    data-tutorial={navDataTutorialHref(item.href)}
-                    onClick={() => setIsMobileOpen(false)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
-                      isActive
-                        ? "bg-blue-600/20 text-blue-400"
-                        : "text-slate-300 hover:bg-slate-700 hover:text-white"
-                    )}
-                  >
-                    <NavIcon icon={item.icon} />
-                    {t(item.labelKey)}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+        <nav className="flex-1 overflow-y-auto py-1">
+          {NAV_GROUPS.map((group) => {
+            const items = group.items.filter((i) => navItemVisible(i, user));
+            if (items.length === 0) return null;
+            return (
+              <div key={group.id} className="py-1.5" role="group" aria-label={group.labelKey ? t(group.labelKey) : undefined}>
+                {group.labelKey && !rail && (
+                  <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    {t(group.labelKey)}
+                  </div>
+                )}
+                {group.labelKey && rail && <div className="mx-3 my-1 border-t border-white/10" aria-hidden />}
+                <ul>
+                  {items.map((item) => {
+                    const isActive = item.href === activeHref;
+                    const label = t(item.labelKey);
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          data-tutorial={navDataTutorialHref(item.href)}
+                          onClick={() => setIsMobileOpen(false)}
+                          title={rail ? label : undefined}
+                          aria-label={rail ? label : undefined}
+                          aria-current={isActive ? "page" : undefined}
+                          className={cn(
+                            "relative mx-1.5 flex h-8 items-center gap-2.5 rounded-[var(--nx-radius-control)] text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-nx-focus",
+                            rail ? "justify-center" : "px-2.5",
+                            isActive
+                              ? "bg-white/10 font-medium text-white"
+                              : "text-slate-300 hover:bg-white/5 hover:text-white"
+                          )}
+                        >
+                          {isActive && (
+                            <span className="absolute bottom-1.5 left-0 top-1.5 w-0.5 rounded bg-emerald-400" aria-hidden />
+                          )}
+                          <NavIcon icon={item.icon} />
+                          {!rail && <span className="truncate">{label}</span>}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
         </nav>
 
-        <div className="border-t border-slate-700 p-4 space-y-3">
-          {orgs.length > 1 && (
+        <div className={cn("shrink-0 space-y-2 border-t border-white/10", rail ? "p-1.5" : "p-3")}>
+          {!rail && orgs.length > 1 && (
             <select
               value={organizationId}
               onChange={(e) => setOrganizationId(e.target.value)}
-              className="w-full rounded-lg bg-slate-700 text-slate-200 text-xs px-2 py-1.5 border-none focus:ring-1 focus:ring-blue-500"
+              className="h-8 w-full rounded-[var(--nx-radius-control)] border-none bg-slate-700 px-2 text-xs text-slate-200 focus:ring-1 focus:ring-blue-500"
             >
               {orgs.map((o) => (
                 <option key={o.id} value={o.id}>{o.name}</option>
               ))}
             </select>
           )}
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="text-xs text-slate-500">{t("auth.signedInAs")}</div>
-              <div className="text-sm font-medium text-slate-300 truncate max-w-[140px]">
-                {user?.name || user?.email || "—"}
+          {!rail && (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[12px] leading-4 text-slate-500">{t("auth.signedInAs")}</div>
+                <div className="truncate text-[13px] font-medium text-slate-300">
+                  {user?.name || user?.email || "—"}
+                </div>
               </div>
+              <button
+                onClick={() => signOut()}
+                className="h-8 shrink-0 rounded px-2 text-xs text-slate-400 hover:bg-slate-700 hover:text-white"
+              >
+                {t("auth.signOut")}
+              </button>
             </div>
-            <button
-              onClick={() => signOut()}
-              className="text-xs text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-slate-700"
-            >
-              {t("auth.signOut")}
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={rail ? t("shell.expandSidebar") : t("shell.collapseSidebar")}
+            aria-expanded={!rail}
+            className={cn(
+              "hidden h-8 w-full items-center gap-2 rounded text-xs text-slate-400 hover:bg-white/5 hover:text-white md:flex",
+              rail ? "justify-center" : "px-1"
+            )}
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d={rail ? "M13 5l7 7-7 7M5 5l7 7-7 7" : "M11 19l-7-7 7-7m8 14l-7-7 7-7"} />
+            </svg>
+            {!rail && <span>{t("shell.collapse")}</span>}
+          </button>
         </div>
       </aside>
 
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 items-center gap-4 border-b border-zinc-200 bg-white px-4 md:px-6">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-nx-line bg-nx-surface px-3 md:px-4">
           <button
             type="button"
             data-tutorial="header-menu"
             onClick={() => setIsMobileOpen(true)}
-            className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-100 md:hidden"
+            aria-label={t("shell.openMenu")}
+            className="rounded p-2 text-zinc-500 hover:bg-zinc-100 md:hidden"
           >
-            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
-          <h1 className="text-lg font-semibold text-zinc-900 flex-1">{pageTitle}</h1>
-          <div className="flex items-center gap-3 shrink-0">
+          <h1 className="min-w-0 flex-1 truncate text-[16px] font-semibold leading-6 text-nx-text md:text-[20px] md:leading-7">{pageTitle}</h1>
+          <div className="flex shrink-0 items-center gap-2">
+            <a
+              href={NEXUS_HOME}
+              className="hidden h-8 items-center rounded-[var(--nx-radius-control)] px-2 text-[13px] text-nx-muted hover:bg-zinc-100 hover:text-nx-text sm:inline-flex"
+            >
+              {t("shell.backToNexus")}
+            </a>
             <LanguageToggle />
             <TutorialLaunchButton />
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-6" data-tutorial="main-content">
+        <main className="flex-1 overflow-y-auto p-3 md:p-4" data-tutorial="main-content">
           {children}
         </main>
       </div>
