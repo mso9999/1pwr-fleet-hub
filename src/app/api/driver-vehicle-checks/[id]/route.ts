@@ -87,9 +87,12 @@ export async function PATCH(
 ): Promise<NextResponse> {
   const { id } = await params;
   const db = getDb();
+  const user = await getVerifiedFleetUser(request);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const body = await request.json();
   const now = new Date().toISOString();
-  const user = await getVerifiedFleetUser(request);
 
   const existing = db.prepare("SELECT * FROM driver_vehicle_checks WHERE id = ?").get(id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -213,9 +216,12 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
   const { id } = await params;
+  const user = await getVerifiedFleetUser(request);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const db = getDb();
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
-  const user = await getVerifiedFleetUser(request);
 
   const row = db
     .prepare("SELECT * FROM driver_vehicle_checks WHERE id = ? AND organization_id = ?")

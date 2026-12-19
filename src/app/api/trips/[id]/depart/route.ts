@@ -4,6 +4,8 @@ import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
+import { START_TRIP_FORBIDDEN, canStartTrip } from "@/lib/trip-permissions";
+import { loadMissionTripFacts, loadTripActor } from "@/lib/trip-permissions-db";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { evaluateReadinessForMissionLinkedTrip } from "@/lib/mission-deployment-readiness";
 import { canOverridePrerequisite } from "@/lib/vehicle-check-approvers";
@@ -50,6 +52,11 @@ export async function POST(
     .get(id) as Record<string, unknown> | undefined;
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+  }
+
+  const missionFacts = loadMissionTripFacts(db, String(trip.mission_id || ""));
+  if (!canStartTrip(loadTripActor(db, user), { driver_id: String(trip.driver_id || "") }, missionFacts)) {
+    return NextResponse.json({ error: START_TRIP_FORBIDDEN, code: "start_trip_forbidden" }, { status: 403 });
   }
 
   if (trip.departed_at) {
