@@ -58,7 +58,19 @@ export async function PATCH(
   // Enforce verified auth + fleet-management/approver role on B-permit edits so
   // unauthenticated or unauthorized callers cannot alter/clear a permit to bypass
   // the departure gate.
-  const touchesPermit = body.bPermitNumber !== undefined || body.bPermitExpiryDate !== undefined;
+  // Only an actual change to a permit value counts as a permit edit: the vehicle edit form
+  // (and older clients) may send the unchanged permit fields with every save.
+  const normPermitNumber = (v: unknown): string => String(v ?? "").trim();
+  const normPermitExpiry = (v: unknown): string => {
+    const t = String(v ?? "").trim();
+    return t ? t.slice(0, 10) : "";
+  };
+  const permitNumberChanged =
+    body.bPermitNumber !== undefined && normPermitNumber(body.bPermitNumber) !== normPermitNumber(existing.b_permit_number);
+  const permitExpiryChanged =
+    body.bPermitExpiryDate !== undefined &&
+    normPermitExpiry(body.bPermitExpiryDate) !== normPermitExpiry(existing.b_permit_expiry_date);
+  const touchesPermit = permitNumberChanged || permitExpiryChanged;
   let permitClearReason = "";
   if (touchesPermit) {
     if (!user) {
@@ -341,7 +353,7 @@ export async function PATCH(
       actor: actorFrom(user),
       before: beforeVehicle,
       after: vehicleAuditSubset(updated),
-      reason: statusReason || permitClearReason || undefined,
+      reason: [statusReason, permitClearReason].filter(Boolean).join(" | ") || undefined,
     });
   }
   await pushVehicleToPr(updated);

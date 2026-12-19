@@ -104,6 +104,32 @@ async function main() {
   assert.equal(JSON.parse(logs[1].after_json).b_permit_number, "0012345");
   assert.equal(JSON.parse(logs[1].after_json).b_permit_expiry_date, "2027-12-31");
 
+  // 7. Non-management user saving ordinary edits while sending UNCHANGED permit keys -> 200
+  const rSame = await patch({ notes: "tyre pressure checked", bPermitNumber: "0012345", bPermitExpiryDate: "2027-12-31" }, "driver");
+  assert.equal(rSame.status, 200, "unchanged permit keys must not trigger the permit role check");
+  const same = db.prepare("SELECT notes, b_permit_number FROM vehicles WHERE id = ?").get(vid) as { notes: string; b_permit_number: string };
+  assert.equal(same.notes, "tyre pressure checked");
+  assert.equal(same.b_permit_number, "0012345");
+  const rSameSpaced = await patch({ notes: "ok", bPermitNumber: " 0012345 ", bPermitExpiryDate: "2027-12-31T00:00:00" }, "driver");
+  assert.equal(rSameSpaced.status, 200, "equivalent permit values (whitespace/time suffix) are not a change");
+
+  // 8. Non-management user actually changing a permit value -> 403, nothing written
+  const rDriverChange = await patch({ bPermitExpiryDate: "2028-01-31" }, "driver");
+  assert.equal(rDriverChange.status, 403, "actual permit change by non-management must return 403");
+  const rAnonChange = await patch({ bPermitNumber: "0099999" });
+  assert.equal(rAnonChange.status, 401, "actual permit change without sign-in must return 401");
+  assert.equal((db.prepare("SELECT b_permit_expiry_date FROM vehicles WHERE id = ?").get(vid) as { b_permit_expiry_date: string }).b_permit_expiry_date, "2027-12-31");
+
+  // 9. Clearing an expired permit with permitClearReason -> 200 and reason audited (kept alongside a status reason)
+  db.prepare("UPDATE vehicles SET b_permit_expiry_date = '2020-01-01' WHERE id = ?").run(vid);
+  const rNoReason = await patch({ bPermitExpiryDate: "" }, "admin");
+  assert.equal(rNoReason.status, 400);
+  const rClear = await patch({ bPermitExpiryDate: "", permitClearReason: "Permit lost, replacement being issued" }, "admin");
+  assert.equal(rClear.status, 200, "clearing an expired permit with a reason must succeed");
+  assert.equal((db.prepare("SELECT b_permit_expiry_date FROM vehicles WHERE id = ?").get(vid) as { b_permit_expiry_date: string | null }).b_permit_expiry_date, null);
+  const lastLog = db.prepare("SELECT reason FROM record_mutation_log WHERE entity_type = 'vehicle' AND entity_id = ? ORDER BY rowid DESC LIMIT 1").get(vid) as { reason: string };
+  assert.equal(lastLog.reason, "Permit lost, replacement being issued");
+
   console.log("vehicle-permit-auth: all assertions passed");
 }
 
