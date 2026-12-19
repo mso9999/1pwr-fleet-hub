@@ -1387,6 +1387,12 @@ function migrateEhsOperatorRegister(db: Database.Database): void {
     }
   }
 
+  // Do not count these columns toward the historical assessment backfill.
+  for (const col of ["provisional_issued_at", "provisional_expires_at",
+    "provisional_issued_by", "provisional_reason", "provisional_revoked_at", "provisional_completed_at", "provisional_licence_basis"]) {
+    if (!has(col)) db.exec(`ALTER TABLE ehs_approved_drivers ADD COLUMN ${col} TEXT DEFAULT NULL`);
+  }
+
   // One-shot back-fill of the new tri-state assessments from the legacy date columns.
   // Reaction remains reaction; hearing stays pending so EHS has to deliberately confirm
   // the new test (which was not in the old schema).

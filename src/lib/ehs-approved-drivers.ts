@@ -47,6 +47,13 @@ export type EhsDriverRow = {
   fm_app_quiz_passed_at: string | null;
   fm_app_quiz_score: number | null;
   fm_app_quiz_version: string;
+  provisional_issued_at?: string | null;
+  provisional_expires_at?: string | null;
+  provisional_issued_by?: string | null;
+  provisional_reason?: string | null;
+  provisional_revoked_at?: string | null;
+  provisional_completed_at?: string | null;
+  provisional_licence_basis?: string | null;
 };
 
 export type EhsOperatorAuthorization = {
@@ -54,6 +61,7 @@ export type EhsOperatorAuthorization = {
   operator_id: string;
   category_code: OperatorCategoryCode;
   grant: OperatorGrant;
+  transmission_scope?: string;
   notes: string;
   created_at: string;
   updated_at: string;
@@ -268,6 +276,59 @@ export function evaluateOperatorCompliance(
   }
 
   return result;
+}
+
+export const PROVISIONAL_DRIVER_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function provisionalDriverExpiry(issued: Date): string {
+  return new Date(issued.getTime() + PROVISIONAL_DRIVER_DAYS * DAY_MS).toISOString();
+}
+
+/** EHS may defer only the FM app quiz and final sign-off, not safety credentials. */
+export function provisionalDriverPrerequisites(input: OperatorComplianceInput): string[] {
+  const now = input.referenceNow ?? new Date();
+  if ((input.category ?? DEFAULT_OPERATOR_CATEGORY) !== DEFAULT_OPERATOR_CATEGORY) {
+    return ["Provisional approval is limited to light on-road fleet vehicles."];
+  }
+  const stamp = now.toISOString();
+  const baseline = evaluateOperatorCompliance({
+    ...input,
+    row: { ...input.row, attested_at: stamp, updated_at: stamp, fm_app_quiz_passed_at: stamp },
+    referenceNow: now,
+  });
+  const validFrom = parseYmd(input.row.license_valid_from);
+  if (validFrom && validFrom > startOfDay(now)) baseline.reasons.push("The licence is not yet valid.");
+  if (baseline.grant === "trainer") baseline.reasons.push("Provisional approval is not available for trainers.");
+  if (input.row.written_offroad_result === "fail") baseline.reasons.push("Resolve the failed written assessment before issuing provisional approval.");
+  return baseline.reasons;
+}
+
+export function provisionalLicenceBasis(input: OperatorComplianceInput): string {
+  const grant = input.authorizations.find((a) => a.category_code === DEFAULT_OPERATOR_CATEGORY);
+  return JSON.stringify([input.row.license_valid_from, input.row.license_expiry,
+    input.row.license_originally_issued, grant?.transmission_scope || "any"]);
+}
+
+export function evaluateDriverAssignment(input: OperatorComplianceInput) {
+  const full = evaluateOperatorCompliance(input);
+  const row = input.row;
+  const now = (input.referenceNow ?? new Date()).getTime();
+  const issued = Date.parse(row.provisional_issued_at || "");
+  const expiry = Date.parse(row.provisional_expires_at || "");
+  const boundsValid = Number.isFinite(issued) && Number.isFinite(expiry) &&
+    expiry === issued + PROVISIONAL_DRIVER_DAYS * DAY_MS;
+  const eligible = !full.ready && boundsValid && now >= issued && now < expiry &&
+    !row.provisional_revoked_at && !row.provisional_completed_at &&
+    !!row.provisional_issued_by && !!row.provisional_reason &&
+    row.provisional_licence_basis === provisionalLicenceBasis(input) &&
+    provisionalDriverPrerequisites(input).length === 0;
+  return {
+    ...full,
+    ready: full.ready || eligible,
+    approval: full.ready ? "full" as const : eligible ? "provisional" as const : "none" as const,
+    provisionalExpiresAt: eligible ? row.provisional_expires_at! : null,
+  };
 }
 
 /**

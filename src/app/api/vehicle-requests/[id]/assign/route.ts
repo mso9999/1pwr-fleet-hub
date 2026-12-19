@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { canAllocateFleetVehicleForOrg, canOverrideReservationOverlap } from "@/lib/vehicle-check-approvers";
@@ -67,6 +68,9 @@ export async function POST(
   const dep = String(existing.departure_date || "").slice(0, 10);
   const retRaw = String(existing.return_date || "").trim();
   const endDate = (retRaw ? retRaw.slice(0, 10) : dep) || dep;
+  const provisionalBlock = issuedProvisionalDriverBlock(db, orgId, String(existing.designated_operator_id || ""),
+    { throughDate: endDate, vehicleId: String(body.vehicleId) });
+  if (provisionalBlock) return NextResponse.json({ error: provisionalBlock, reason: "provisional_driver" }, { status: 409 });
   const overrideReason = String((body as { overrideReason?: string }).overrideReason || "").trim();
 
   if (missionId) {

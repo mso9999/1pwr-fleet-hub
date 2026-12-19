@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
@@ -225,6 +226,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // manual or unrecorded-transmission vehicle. Returning checks are exempt —
     // the vehicle is already out; the driver brings it back.
     if (driverId && direction === "departing") {
+      const provisionalBlock = issuedProvisionalDriverBlock(db, organizationId, driverId,
+        { vehicleId: String(body.vehicleId || "") });
+      if (provisionalBlock) return NextResponse.json({ error: provisionalBlock, reason: "provisional_driver" }, { status: 409 });
       const tg = evaluateTransmissionGate(db, {
         organizationId,
         operatorId: driverId,

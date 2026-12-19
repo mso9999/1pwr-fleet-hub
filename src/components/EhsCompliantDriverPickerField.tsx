@@ -23,6 +23,8 @@ type OptionRow = {
   isTrainer?: boolean;
   /** 'any' | 'automatic_only' — AT-only derate badge shown in the list. */
   transmissionScope?: string;
+  approval?: "full" | "provisional";
+  provisionalExpiresAt?: string | null;
 };
 
 type NonCompliantRow = {
@@ -112,11 +114,13 @@ export function EhsCompliantDriverPickerField({
   const options = useMemo<EntityPickerOption[]>(() => {
     const readyOpts: EntityPickerOption[] = ready.map((o) => {
       const atOnly = o.transmissionScope === "automatic_only";
-      const meta = atOnly ? "AT only" : o.isTrainer ? "Trainer" : "Ready";
+      const provisional = o.approval === "provisional";
+      const meta = provisional ? (atOnly ? "Provisional · AT only" : "Provisional") : atOnly ? "AT only" : o.isTrainer ? "Trainer" : "Ready";
       return {
         value: o.id,
         label: o.displayName,
-        description: o.email,
+        description: o.provisionalExpiresAt
+          ? `${o.email} · until ${new Date(o.provisionalExpiresAt).toLocaleString()}` : o.email,
         meta,
         metaTone: atOnly ? "info" : "success",
         searchTokens: [o.email, o.hrEmployeeId, atOnly ? "AT only automatic" : ""],

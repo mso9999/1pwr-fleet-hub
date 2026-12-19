@@ -13,6 +13,8 @@ import {
 } from "@/lib/ehs-driver-media";
 import {
   evaluateAllCategories,
+  evaluateDriverAssignment,
+  provisionalDriverPrerequisites,
   isAttestationFresh,
   type EhsDriverRow,
   type EhsOperatorAuthorization,
@@ -39,6 +41,8 @@ function explainAuthFailure(reason: AuthFailure | undefined): string {
 
 type RowWithMeta = Record<string, unknown> & {
   license_media_count: number;
+  provisional: { active: boolean; issuedAt: string | null; expiresAt: string | null;
+    revokedAt: string | null; completedAt: string | null; canIssue: boolean; blockers: string[] };
   fully_compliant: boolean;
   attestation: {
     by: string;
@@ -142,8 +146,24 @@ function rowWithMeta(
 
   const defaultReady = perCategory["fleet_vehicle_onroad"]?.ready ?? false;
 
+  const provisionalInput = { row: r, authorizations, licenceMediaCount, trainingMediaCountByAuthId };
+  const assignment = evaluateDriverAssignment(provisionalInput);
+  const blockers = provisionalDriverPrerequisites(provisionalInput);
+  const publicRow = { ...row };
+  delete publicRow.provisional_reason;
+  delete publicRow.provisional_issued_by;
+  delete publicRow.provisional_licence_basis;
   return {
-    ...row,
+    ...publicRow,
+    provisional: {
+      active: assignment.approval === "provisional",
+      issuedAt: r.provisional_issued_at ?? null,
+      expiresAt: r.provisional_expires_at ?? null,
+      revokedAt: r.provisional_revoked_at ?? null,
+      completedAt: r.provisional_completed_at ?? null,
+      canIssue: !defaultReady && !r.provisional_issued_at && blockers.length === 0,
+      blockers,
+    },
     license_media_count: licenceMediaCount,
     fully_compliant: defaultReady,
     attestation: {
