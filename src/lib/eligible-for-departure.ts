@@ -35,19 +35,37 @@ export type EligibleDepartureTrip = {
  * missions after 22:00 LS and, conversely, could disagree with the DVC form's
  * local date label.
  */
+export function organizationUtcOffsetHours(db: Database.Database, organizationId: string): number {
+  const row = db
+    .prepare("SELECT timezone_offset FROM organizations WHERE id = ?")
+    .get(organizationId) as { timezone_offset?: number | null } | undefined;
+  return Number.isFinite(Number(row?.timezone_offset)) ? Number(row?.timezone_offset) : 2;
+}
+
 export function organizationCalendarDate(
   db: Database.Database,
   organizationId: string,
   referenceNow: Date = new Date()
 ): string {
-  const row = db
-    .prepare("SELECT timezone_offset FROM organizations WHERE id = ?")
-    .get(organizationId) as { timezone_offset?: number | null } | undefined;
-  const offsetHours = Number.isFinite(Number(row?.timezone_offset))
-    ? Number(row?.timezone_offset)
-    : 2;
+  const offsetHours = organizationUtcOffsetHours(db, organizationId);
   const shifted = new Date(referenceNow.getTime() + offsetHours * 60 * 60 * 1000);
   return shifted.toISOString().slice(0, 10);
+}
+
+/** Last second of the YYYY-MM-DD day in the organisation's timezone, as an ISO UTC string (LS +2: 21:59:59.000Z). */
+export function endOfOrganizationDayIso(db: Database.Database, organizationId: string, day: string): string {
+  const offsetHours = organizationUtcOffsetHours(db, organizationId);
+  const sign = offsetHours < 0 ? "-" : "+";
+  const abs = Math.abs(offsetHours);
+  const hh = String(Math.trunc(abs)).padStart(2, "0");
+  const mm = String(Math.round((abs % 1) * 60)).padStart(2, "0");
+  return new Date(`${day}T23:59:59${sign}${hh}:${mm}`).toISOString();
+}
+
+/** Calendar YYYY-MM-DD of an ISO instant in the organisation's timezone. */
+export function organizationDateOf(db: Database.Database, organizationId: string, iso: string): string | null {
+  const t = new Date(iso);
+  return Number.isNaN(t.getTime()) ? null : organizationCalendarDate(db, organizationId, t);
 }
 
 export function isMissionSelectionId(raw: string | null | undefined): boolean {

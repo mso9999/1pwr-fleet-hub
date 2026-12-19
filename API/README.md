@@ -19,6 +19,7 @@ This directory is the single entry point for **all API surfaces** the Fleet Hub 
 | **EHS written off-road pass** | `X-Fleet-Integration-Key` | `POST /api/integrations/v1/ehs-operators/written-offroad` | [`INTEGRATIONS.md`](./INTEGRATIONS.md#ehs-written-off-road) |
 | **PR → FM site ingest** (realtime fanout from PR hub) | `X-API-Key: SITE_SYNC_FANOUT_API_KEY` or Firebase bearer | `POST /api/sync/site-ingest` | [`SITE_SYNC_INGEST.md`](./SITE_SYNC_INGEST.md) |
 | **Trip departure** (records canonical field-deployment start) | Firebase bearer (Fleet user) | `POST /api/trips/[id]/depart` | [`TRIP_DEPARTURE.md`](./TRIP_DEPARTURE.md) |
+| **Trip check-in** (driver or fleet management) | Firebase bearer | `PATCH /api/trips/[id]/checkin` | [`TRIP_CHECKIN.md`](./TRIP_CHECKIN.md) |
 | **Draft cleanup** (scheduled purge of stale mission/trip drafts) | `X-API-Key: DRAFT_CLEANUP_SECRET` or admin/superadmin | `POST /api/sync/cleanup-drafts` | inline in repo [`README.md`](../README.md#missiontrip-drafts) |
 | **AM load-out manifest link** (FM writes `trip_id` on AM docs) | Firebase user token (Manager+) or AM server key | AM REST: `POST /api/loadout-manifests/index.php` | [`FM_LOADOUT_MANIFEST_INTEGRATION.md`](./FM_LOADOUT_MANIFEST_INTEGRATION.md) |
 
@@ -95,6 +96,7 @@ For local smoke checks (production-like), see the repo root [`README.md`](../REA
 | [`HR_DIRECTORY_CONSUMER.md`](./HR_DIRECTORY_CONSUMER.md) | Fleet Hub consuming HR's employee directory API |
 | [`HR_API_WIRING.md`](./HR_API_WIRING.md) | Operational runbook for setting/rotating `HR_API_BASE_URL` / `HR_API_KEY` |
 | [`TRIP_DEPARTURE.md`](./TRIP_DEPARTURE.md) | `POST /api/trips/[id]/depart` — canonical departure event + tracker cross-check |
+| [`TRIP_CHECKIN.md`](./TRIP_CHECKIN.md) | `PATCH /api/trips/[id]/checkin` — authorised, atomic check-in + PATCH guard |
 | [`SITE_SYNC_INGEST.md`](./SITE_SYNC_INGEST.md) | `POST /api/sync/site-ingest` — PR → FM realtime site fanout |
 | [`UGP_SITE_SYNC.md`](./UGP_SITE_SYNC.md) | `POST /api/sync/ugp-sites` — FM pulling sites from UGP |
 | [`INTEGRATIONS.md`](./INTEGRATIONS.md) | PR ↔ WO integration, vehicles mirror to PR, media/storage, PostgreSQL-vs-SQLite |
