@@ -133,6 +133,8 @@ export async function POST(
 
 /** GET /api/missions/[id]/transport-mode-change — list change requests for a mission. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+  const user = await getVerifiedFleetUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id: missionId } = await params;
   const db = getDb();
   const rows = db

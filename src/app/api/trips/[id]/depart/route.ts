@@ -173,6 +173,21 @@ export async function POST(
         { status: 400 }
       );
     }
+    // An expired B permit is policy-hard: the vehicle may not legally travel.
+    const expiredPermitGate = readiness.gates.find(
+      (g) => g.id === "b_permit_expired" && g.status !== "satisfied"
+    );
+    if (expiredPermitGate) {
+      return NextResponse.json(
+        {
+          error: `${expiredPermitGate.detail} This gate cannot be overridden.`,
+          gates: readiness.gates,
+          missionProfile: readiness.missionProfile,
+          reason: "b_permit_expired_no_override",
+        },
+        { status: 400 }
+      );
+    }
     // mission_lifecycle and mission (not-found) gates are also policy-hard.
     const missionBlocked = String(readiness.missionBlockedReason || "");
     if (missionBlocked) {

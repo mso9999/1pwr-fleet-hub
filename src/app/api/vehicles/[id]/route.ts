@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { parsePermitExpiryInput, parsePermitNumberInput } from "@/lib/vehicle-permit";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recalculateVehicleRequestFuel } from "@/lib/vehicle-request-fuel";
@@ -108,6 +109,8 @@ export async function PATCH(
     fuelConsumptionLPer100km: "fuel_consumption_l_per_100km",
     fuelConsumptionSource: "fuel_consumption_source",
     registrationDiscExpiryDate: "registration_disc_expiry_date",
+    bPermitNumber: "b_permit_number",
+    bPermitExpiryDate: "b_permit_expiry_date",
   };
 
   // Enforce status preconditions before staging the column update.
@@ -206,6 +209,13 @@ export async function PATCH(
       if (jsKey === "registrationDiscExpiryDate") {
         const s = String(v ?? "").trim();
         v = s === "" ? null : s.slice(0, 10);
+      }
+      if (jsKey === "bPermitExpiryDate" || jsKey === "bPermitNumber") {
+        try {
+          v = jsKey === "bPermitExpiryDate" ? parsePermitExpiryInput(v) : parsePermitNumberInput(v);
+        } catch (err) {
+          return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+        }
       }
       values.push(v);
     }

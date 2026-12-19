@@ -56,6 +56,8 @@ interface VehicleDetail {
   tracker_install_date: string;
   tracker_status: TrackerStatus;
   registration_disc_expiry_date?: string | null;
+  b_permit_number?: string | null;
+  b_permit_expiry_date?: string | null;
   seconded_to_org?: string | null;
   secondment_start?: string | null;
   secondment_expected_return?: string | null;
@@ -436,6 +438,8 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
       homeLocation: fd.get("homeLocation"),
       notes: fd.get("notes"),
       registrationDiscExpiryDate: fd.get("registrationDiscExpiryDate") || "",
+      bPermitNumber: fd.get("bPermitNumber") || "",
+      bPermitExpiryDate: fd.get("bPermitExpiryDate") || "",
     };
 
     const res = await fetch(`/api/vehicles/${id}`, {
@@ -1026,6 +1030,21 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
               <p className="text-xs text-zinc-500 sm:col-span-2 -mt-2">
                 Road registration (window disc). Leave empty if not tracked. Missions cannot reserve past this date without a management override.
               </p>
+              <Input
+                name="bPermitNumber"
+                label="B permit number"
+                defaultValue={vehicle.b_permit_number || ""}
+                placeholder="e.g. 0001234"
+              />
+              <Input
+                name="bPermitExpiryDate"
+                label="B permit valid until"
+                type="date"
+                defaultValue={(vehicle.b_permit_expiry_date || "").slice(0, 10)}
+              />
+              <p className="text-xs text-zinc-500 sm:col-span-2 -mt-2">
+                Lesotho road-transport B permit (&quot;Valid Until&quot; on the paper permit). A vehicle with an expired permit cannot depart; one that lapses before the return date needs an approver override.
+              </p>
               <div className="sm:col-span-2">
                 <label className="text-sm font-medium text-zinc-700">Notes</label>
                 <textarea
@@ -1055,6 +1074,14 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
                   vehicle.registration_disc_expiry_date
                     ? String(vehicle.registration_disc_expiry_date).slice(0, 10)
                     : "— (not tracked)"
+                }
+              />
+              <InfoRow
+                label="B permit"
+                value={
+                  vehicle.b_permit_expiry_date
+                    ? `${vehicle.b_permit_number ? `No. ${vehicle.b_permit_number} · ` : ""}valid until ${String(vehicle.b_permit_expiry_date).slice(0, 10)}`
+                    : "— (not on file)"
                 }
               />
               <InfoRow label="Current Location" value={vehicle.current_location} />

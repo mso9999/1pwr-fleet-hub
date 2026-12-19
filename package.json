@@ -50,6 +50,8 @@
     "test:mission-stops-storage": "tsx scripts/test-mission-stops-storage.ts",
     "test:mission-submitted-time": "tsx scripts/test-mission-submitted-time.ts",
     "test:request-tiles": "tsx scripts/test-request-tiles.tsx",
+    "test:mission-read-auth": "tsx scripts/test-mission-read-auth.ts",
+    "test:vehicle-permit": "tsx scripts/test-vehicle-permit.tsx",
     "test:provisional-driver": "tsx scripts/test-provisional-driver.ts"
   },
   "dependencies": {
