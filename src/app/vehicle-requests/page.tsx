@@ -4,6 +4,10 @@ import { useMissionSubmissionReview } from "@/components/MissionSubmissionReview
 import type { MissionReviewChoice } from "@/lib/mission-submission-review";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { RefTag } from "@/components/RefTag";
+import { NextActionControl } from "@/components/NextActionControl";
+import { useT } from "@/i18n/locale-context";
+import { nextActionFor, nextActionForRequest, type NextAction } from "@/lib/request-next-action";
+import { logisticsStatusKey, missionStatusKey } from "@/lib/request-row-label";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -320,6 +324,11 @@ interface PlannedMissionRow {
   notes?: string;
   mission_type?: string;
   ref?: string | null;
+  viewer_is_trip_driver?: number | boolean | null;
+  trip_driver_id?: string | null;
+  designated_driver_register_ids?: string[] | null;
+  viewer_hr_employee_ids?: string[] | null;
+  viewer_driver_register_ids?: string[] | null;
   created_by_name?: string;
   created_at?: string;
   approved_by_name?: string;
@@ -855,6 +864,8 @@ function MissionRequestCard({
   badges,
   note,
   actions,
+  statusLine,
+  nextAction,
   children,
 }: {
   mission: PlannedMissionRow;
@@ -868,6 +879,8 @@ function MissionRequestCard({
   badges?: React.ReactNode;
   note?: string;
   actions?: React.ReactNode;
+  statusLine?: React.ReactNode;
+  nextAction?: React.ReactNode;
   children?: React.ReactNode;
 }): React.ReactElement {
   return (
@@ -894,6 +907,11 @@ function MissionRequestCard({
           </span>
         </div>
         <div className="mt-0.5"><RefTag reference={m.ref} id={m.id} /></div>
+        {statusLine && (
+          <div className="mt-0.5 text-xs text-zinc-500" data-testid="row-status">
+            {statusLine}
+          </div>
+        )}
         {badges && <div className="mt-1 flex flex-wrap gap-1">{badges}</div>}
         <div className="mt-1 text-xs text-zinc-600">
           {missionOriginLabel(m)} → {m.destination || "—"} · {m.departure_date || "—"}
@@ -914,7 +932,12 @@ function MissionRequestCard({
         )}
         {note && <div className="mt-1 text-[11px] text-amber-800">{note}</div>}
       </button>
-      {actions && <div className="border-t border-zinc-100 px-3 py-2">{actions}</div>}
+      {(actions || nextAction) && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 px-3 py-2" data-testid="next-action-bar">
+          {nextAction}
+          {actions}
+        </div>
+      )}
       {expanded && children && <div className="space-y-3 border-t border-zinc-100 px-3 py-3">{children}</div>}
     </div>
   );
@@ -987,6 +1010,13 @@ export default function VehicleRequestsPage() {
   const canFullEdit = missionPerms?.canFullEdit ?? roleLooksFleet;
   const canApproveMission = missionPerms?.canApprove ?? roleLooksFleet;
   const canAllocateVehicle = missionPerms?.canAllocateVehicle ?? (user?.role === "fleet_lead" || user?.role === "superadmin");
+  const t = useT();
+  const todayYmd = new Date().toISOString().slice(0, 10);
+  const nextPerms = {
+    canApprove: canApproveMission,
+    canAllocateVehicle,
+    canArbitrateCapacity: !!missionPerms?.canArbitrateCapacity,
+  };
 
   const refetchApprovedMissionsFleet = useCallback(async () => {
     const headers = await jsonHeadersWithBearer();
@@ -1593,6 +1623,39 @@ export default function VehicleRequestsPage() {
     );
   }
 
+  function missionNext(m: PlannedMissionRow, key: RequestTileKey): NextAction {
+    return nextActionFor(
+      { ...m, viewer_is_trip_driver: !!m.viewer_is_trip_driver },
+      key,
+      user ? { id: user.id, role: user.role, email: user.email, name: user.name } : null,
+      nextPerms,
+      todayYmd
+    );
+  }
+
+  function missionStatusText(m: PlannedMissionRow): string {
+    return t(`requestNext.status.${missionStatusKey(m, todayYmd)}`);
+  }
+
+  function renderMissionNext(m: PlannedMissionRow, key: RequestTileKey, onModal?: () => void): React.ReactNode {
+    const action = missionNext(m, key);
+    return (
+      <>
+        <NextActionControl action={action} t={t} onModal={onModal} />
+        {action.needsCloseOut && (
+          <Badge variant="warning" className="text-[10px]">
+            {t(action.pastReturn ? "requestNext.status.pastReturn" : "requestNext.needsCloseOut")}
+          </Badge>
+        )}
+      </>
+    );
+  }
+
+  function focusMissionCard(tile: RequestTileKey, id: string): void {
+    setExpandedMissionId(id);
+    window.setTimeout(() => document.getElementById(missionCardDomId(tile, id))?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  }
+
   function renderTileBody(key: RequestTileKey): React.ReactNode {
     switch (key) {
       case "pending_approval":
@@ -1602,6 +1665,7 @@ export default function VehicleRequestsPage() {
             <MissionRequestCard
               mission={m}
               tileKey="pending_approval"
+              statusLine={missionStatusText(m)}
               expanded={expandedMissionId === m.id}
               onToggle={() => toggleExpanded(m.id)}
               duplicateCount={pendingDuplicateCounts.get(m.id) ?? 0}
@@ -1666,6 +1730,8 @@ export default function VehicleRequestsPage() {
                   <MissionRequestCard
                     mission={m}
                     tileKey="my_requests"
+                    statusLine={missionStatusText(m)}
+                    nextAction={renderMissionNext(m, "my_requests", () => void resubmitMyMission(m.id))}
                     expanded={expandedMissionId === m.id}
                     onToggle={() => toggleExpanded(m.id)}
                     duplicateCount={myDuplicateCounts.get(m.id) ?? 0}
@@ -1674,7 +1740,7 @@ export default function VehicleRequestsPage() {
                     duplicateTitle="You have another pending request to the same place on overlapping dates. Withdraw the extra one(s) so approvers know which is current."
                     badges={<Badge variant={stage.tone}>{stage.label}</Badge>}
                     actions={
-                      open || approval === "approved" ? (
+                      open ? (
                         <div className="flex flex-wrap gap-2">
                           {open && (
                             <>
@@ -1691,21 +1757,6 @@ export default function VehicleRequestsPage() {
                                 Withdraw
                               </Button>
                             </>
-                          )}
-                          {approval === "revision_requested" && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="bg-amber-700 hover:bg-amber-800 text-white"
-                              onClick={() => void resubmitMyMission(m.id)}
-                            >
-                              Resubmit
-                            </Button>
-                          )}
-                          {approval === "approved" && (
-                            <Link href="/trips" className="inline-flex h-8 items-center rounded-lg border border-emerald-300 px-3 text-xs font-medium text-emerald-800">
-                              Create the trip on Trips →
-                            </Link>
                           )}
                         </div>
                       ) : null
@@ -1735,6 +1786,8 @@ export default function VehicleRequestsPage() {
               <MissionRequestCard
                 mission={m}
                 tileKey="awaiting_trip"
+                statusLine={missionStatusText(m)}
+                nextAction={renderMissionNext(m, "awaiting_trip")}
                 expanded={expandedMissionId === m.id}
                 onToggle={() => toggleExpanded(m.id)}
                 badges={<MissionShapeBadges mission={m} />}
@@ -1802,6 +1855,8 @@ export default function VehicleRequestsPage() {
                         key={m.id}
                         mission={m}
                         tileKey="awaiting_vehicle"
+                        statusLine={missionStatusText(m)}
+                        nextAction={renderMissionNext(m, "awaiting_vehicle", () => focusMissionCard("awaiting_vehicle", m.id))}
                         expanded={expandedMissionId === m.id}
                         onToggle={() => toggleExpanded(m.id)}
                         badges={<MissionShapeBadges mission={m} />}
@@ -1839,6 +1894,8 @@ export default function VehicleRequestsPage() {
             <MissionRequestCard
               mission={m}
               tileKey="active"
+              statusLine={missionStatusText(m)}
+              nextAction={renderMissionNext(m, "active")}
               expanded={expandedMissionId === m.id}
               onToggle={() => toggleExpanded(m.id)}
               badges={
@@ -1862,6 +1919,8 @@ export default function VehicleRequestsPage() {
             <MissionRequestCard
               mission={m}
               tileKey="expired"
+              statusLine={missionStatusText(m)}
+              nextAction={renderMissionNext(m, "expired", () => void patchMissionArbitration(m.id, "reactivate"))}
               expanded={expandedMissionId === m.id}
               onToggle={() => toggleExpanded(m.id)}
               badges={<Badge variant="secondary">{String(m.lifecycle_status || "").replace(/_/g, " ")}</Badge>}
@@ -1880,6 +1939,8 @@ export default function VehicleRequestsPage() {
               <MissionRequestCard
                 mission={m}
                 tileKey="rejected_withdrawn"
+                statusLine={missionStatusText(m)}
+                nextAction={renderMissionNext(m, "rejected_withdrawn")}
                 expanded={expandedMissionId === m.id}
                 onToggle={() => toggleExpanded(m.id)}
                 badges={
@@ -1930,6 +1991,8 @@ export default function VehicleRequestsPage() {
                     <li key={m.id} className="space-y-2 rounded-lg border border-violet-100 bg-white px-3 py-2 text-sm">
                       <div className="min-w-0">
                         <span className="font-medium text-zinc-900">{(m.title || m.destination).slice(0, 72)}</span>
+                        <RefTag reference={m.ref} id={m.id} className="ml-2" />
+                        <div className="text-xs text-zinc-500" data-testid="row-status">{missionStatusText(m)}</div>
                         {!arbActive && (
                           <Badge variant="warning" className="ml-2 text-[10px] align-middle">
                             {String(m.lifecycle_status).replace(/_/g, " ")}
@@ -2028,35 +2091,47 @@ export default function VehicleRequestsPage() {
             </div>
             {sortedListRequests.length === 0
               ? renderEmpty(requests.length === 0 ? "No vehicle requests yet." : "No requests in this filter.")
-              : sortedListRequests.map((req) => (
-                  <button
-                    key={req.id}
-                    type="button"
-                    onClick={() => setDetailRequest(req)}
-                    data-testid="vehicle-request-card"
-                    className="block w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-left text-sm shadow-sm hover:bg-zinc-50 touch-manipulation"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="min-w-0 font-medium text-zinc-900 break-words">{req.purpose || "—"}</span>
-                      <Badge
-                        variant={(STATUS_COLORS[req.status] || "secondary") as "warning" | "success" | "destructive" | "secondary"}
-                        className="shrink-0 text-[11px]"
+              : sortedListRequests.map((req) => {
+                  const action = nextActionForRequest(req, nextPerms);
+                  return (
+                    <div
+                      key={req.id}
+                      data-testid="vehicle-request-card"
+                      className="rounded-lg border border-zinc-200 bg-white text-sm shadow-sm"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setDetailRequest(req)}
+                        className="block w-full px-3 py-2 text-left hover:bg-zinc-50 touch-manipulation"
                       >
-                        {req.status}
-                      </Badge>
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 font-medium text-zinc-900 break-words">{req.purpose || "—"}</span>
+                          <Badge
+                            variant={(STATUS_COLORS[req.status] || "secondary") as "warning" | "success" | "destructive" | "secondary"}
+                            className="shrink-0 text-[11px]"
+                          >
+                            {req.status}
+                          </Badge>
+                        </div>
+                        <div className="mt-0.5 text-xs text-zinc-600">
+                          {req.requested_by_name || "—"} · {req.destination || "—"} · Depart {req.departure_date || "—"}
+                          {req.assigned_vehicle_code ? ` · ${req.assigned_vehicle_code}` : ""}
+                        </div>
+                        <div className="mt-0.5 text-xs text-zinc-500" data-testid="row-status">
+                          {t(`requestNext.status.${logisticsStatusKey(req)}`)} · Submitted {formatMissionSubmittedAt(req.created_at) || "—"}
+                          {req.mission_title?.trim() || req.mission_destination?.trim()
+                            ? ` · Mission: ${req.mission_title?.trim() || req.mission_destination}`
+                            : ""}
+                        </div>
+                      </button>
+                      {(action.allowed || action.waitingOnRole) && (
+                        <div className="flex flex-wrap items-center gap-2 border-t border-zinc-100 px-3 py-2" data-testid="next-action-bar">
+                          <NextActionControl action={action} t={t} onModal={() => setDetailRequest(req)} />
+                        </div>
+                      )}
                     </div>
-                    <div className="mt-0.5 text-xs text-zinc-600">
-                      {req.requested_by_name || "—"} · {req.destination || "—"} · Depart {req.departure_date || "—"}
-                      {req.assigned_vehicle_code ? ` · ${req.assigned_vehicle_code}` : ""}
-                    </div>
-                    <div className="mt-0.5 text-xs text-zinc-500">
-                      Submitted {formatMissionSubmittedAt(req.created_at) || "—"}
-                      {req.mission_title?.trim() || req.mission_destination?.trim()
-                        ? ` · Mission: ${req.mission_title?.trim() || req.mission_destination}`
-                        : ""}
-                    </div>
-                  </button>
-                ))}
+                  );
+                })}
           </>
         );
       default:

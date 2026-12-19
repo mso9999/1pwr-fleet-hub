@@ -829,7 +829,7 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
         try {
           await fetch(
             `/api/driver-vehicle-checks/${createdId}?org=${encodeURIComponent(organizationId)}`,
-            { method: "DELETE" }
+            { method: "DELETE", headers: await jsonHeadersWithBearer() }
           );
         } catch {
           /* best-effort rollback */

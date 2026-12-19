@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
+import { CREATE_TRIP_FORBIDDEN, canCreateTripForMission } from "@/lib/trip-permissions";
+import { loadMissionTripFacts, loadTripActor } from "@/lib/trip-permissions-db";
 import {
   assertMissionEligibleForTripCreation,
   attachOpenMissionDvcsToTrip,
@@ -88,11 +90,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   query += " ORDER BY t.checkout_at DESC LIMIT 100";
 
-  const trips = db.prepare(query).all(...params) as Array<Record<string, unknown>>;
   const viewer = await getVerifiedFleetUser(request);
-  if (viewer) {
-    for (const t of trips) t.viewer_is_driver = isTripDriver(db, t, viewer);
-  }
+  const viewerDriverIds = viewer ? loadTripActor(db, viewer)?.driverRegisterIds ?? [] : undefined;
+  const trips = (db.prepare(query).all(...params) as Array<Record<string, unknown>>).map((t): Record<string, unknown> => {
+    const row: Record<string, unknown> = viewerDriverIds
+      ? { ...t, viewer_driver_register_ids: viewerDriverIds }
+      : { ...t };
+    if (viewer) {
+      row.viewer_is_driver = isTripDriver(db, row, viewer);
+    }
+    return row;
+  });
   if (!includeStops || trips.length === 0) {
     return NextResponse.json(trips);
   }
@@ -119,6 +127,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   return NextResponse.json(out);
 }
 
+/** 403 unless the verified user may create a trip for this mission (unknown/blank mission falls through to the existing 400/409). */
+function denyCreateTrip(
+  db: ReturnType<typeof getDb>,
+  user: { id: string; email: string; name?: string; role: string },
+  missionId: string
+): NextResponse | null {
+  if (!missionId) return null;
+  const facts = loadMissionTripFacts(db, missionId);
+  if (!facts) return null;
+  if (canCreateTripForMission(loadTripActor(db, user), facts)) return null;
+  return NextResponse.json({ error: CREATE_TRIP_FORBIDDEN, code: "create_trip_forbidden" }, { status: 403 });
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const user = await getVerifiedFleetUser(request);
   if (!user) {
@@ -137,6 +158,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       ? body.draftId.trim()
       : uuidv4();
     const missionId = typeof body.missionId === "string" ? body.missionId.trim() : "";
+    const draftDenied = denyCreateTrip(db, user, missionId);
+    if (draftDenied) return draftDenied;
     const now = new Date().toISOString();
     const payload = {
       missionId,
@@ -189,6 +212,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const hasVehicle = rawVehicleId.length > 0;
 
   const missionIdRaw = typeof body.missionId === "string" ? body.missionId.trim() : "";
+  const createDenied = denyCreateTrip(db, user, missionIdRaw);
+  if (createDenied) return createDenied;
   const routeChangeReasonRaw =
     typeof body.routeChangeReason === "string" ? body.routeChangeReason.trim() : "";
   const rollout = isMultiStopRolloutEnabledServer();

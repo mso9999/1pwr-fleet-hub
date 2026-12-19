@@ -15,6 +15,7 @@ import {
   routeStopsEqual,
 } from "@/lib/trip-route";
 import { isMultiStopRolloutEnabled } from "@/lib/feature-flags";
+import { canCreateTripForMission } from "@/lib/trip-permissions";
 import {
   EhsCompliantDriverPickerField,
   type DesignatedOperatorSelection,
@@ -46,6 +47,10 @@ interface MissionForTrip {
   approval_status?: string;
   passengers: string;
   personnel_manifest?: string;
+  created_by_id?: string;
+  designated_driver_register_ids?: string[];
+  viewer_hr_employee_ids?: string[];
+  viewer_driver_register_ids?: string[];
   loadout_summary: string;
   stops?: Array<{
     stop_order: number;
@@ -183,30 +188,43 @@ export function TripCheckoutForm({
   useEffect(() => {
     let cancelled = false;
     setMissionsLoading(true);
-    void jsonHeadersWithBearer()
-      .then((headers) =>
-        fetch(
+    void (async () => {
+      try {
+        const headers = await jsonHeadersWithBearer();
+        const r = await fetch(
           `/api/missions?org=${encodeURIComponent(organizationId)}&status=planned&approvalStatus=approved&tripCheckoutEligible=true`,
           { headers }
-        )
-      )
-      .then((r) => r.json())
-      .then((d: unknown) => {
-        if (!cancelled) {
-          setMissions(Array.isArray(d) ? (d as MissionForTrip[]) : []);
-          setMissionsLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setMissions([]);
-          setMissionsLoading(false);
-        }
-      });
+        );
+        const d: unknown = await r.json();
+        if (cancelled) return;
+        const rows = Array.isArray(d) ? (d as MissionForTrip[]) : [];
+        // Same rule the server enforces on POST /api/trips; applied only when the server identified the viewer.
+        setMissions(
+          rows.filter((m) =>
+            !user || m.viewer_driver_register_ids === undefined
+              ? true
+              : canCreateTripForMission(
+                  {
+                    id: user.id,
+                    email: user.email,
+                    name: user.name,
+                    role: user.role,
+                    hrEmployeeIds: m.viewer_hr_employee_ids,
+                    driverRegisterIds: m.viewer_driver_register_ids,
+                  },
+                  m
+                )
+          )
+        );
+      } catch {
+        if (!cancelled) setMissions([]);
+      }
+      if (!cancelled) setMissionsLoading(false);
+    })();
     return () => {
       cancelled = true;
     };
-  }, [organizationId]);
+  }, [organizationId, user]);
 
   useEffect(() => {
     let cancelled = false;
