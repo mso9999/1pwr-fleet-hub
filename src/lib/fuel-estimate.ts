@@ -19,6 +19,7 @@ import {
   type RouteLegResult,
 } from "@/lib/route-distance";
 import type { LatLng } from "@/lib/routing-osrm";
+import { arrangeMissionRoute } from "@/lib/mission-route-summary";
 import { getRouteOrigin, getSiteCoordsByCode } from "@/lib/vehicle-request-fuel";
 import { suggestFuelLPer100km } from "@/lib/vehicle-fuel-lookup";
 
@@ -403,7 +404,12 @@ export type MissionFuelInput = {
   destination: string;
   destinationLat?: number | null;
   destinationLng?: number | null;
-  stops: Array<{ location: string; lat?: number | null; lng?: number | null }>;
+  stops: Array<{
+    location: string;
+    lat?: number | null;
+    lng?: number | null;
+    notes?: string | null;
+  }>;
   vehicleClass?: string | null;
   vehicleId?: string | null;
   kmPerLitre?: number | null;
@@ -422,6 +428,58 @@ function positiveOrNull(v: unknown): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/**
+ * Ordered waypoints for a mission's fuel estimate: origin, the stops in visiting
+ * order, then the destination. A round trip's closing leg is left off because the
+ * estimate adds the way back to the origin itself, so stops sit before the
+ * destination rather than after the return.
+ */
+export function missionFuelWaypoints(
+  input: Pick<
+    MissionFuelInput,
+    | "tripShape"
+    | "departureLocation"
+    | "departureLat"
+    | "departureLng"
+    | "destination"
+    | "destinationLat"
+    | "destinationLng"
+    | "stops"
+  >
+): FuelWaypointInput[] {
+  const arranged = arrangeMissionRoute({
+    departureLocation: input.departureLocation || "HQ",
+    destination: input.destination,
+    stops: input.stops.map((s, i) => ({ ...s, stop_order: i + 1 })),
+  });
+  const waypoints: FuelWaypointInput[] = [
+    {
+      label: input.departureLocation || "HQ",
+      siteCode: input.departureLocation || "HQ",
+      lat: input.departureLat ?? null,
+      lng: input.departureLng ?? null,
+    },
+  ];
+  for (const p of arranged.path) {
+    waypoints.push({
+      label: p.label,
+      siteCode: p.label,
+      lat: p.stop ? (p.stop.lat ?? null) : (input.destinationLat ?? null),
+      lng: p.stop ? (p.stop.lng ?? null) : (input.destinationLng ?? null),
+    });
+  }
+  if (arranged.returnLeg && input.tripShape !== "round_trip") {
+    const r = arranged.returnLeg;
+    waypoints.push({
+      label: r.location,
+      siteCode: r.location,
+      lat: r.lat ?? null,
+      lng: r.lng ?? null,
+    });
+  }
+  return waypoints;
+}
+
 export async function buildMissionFuelSnapshot(
   db: Database.Database,
   input: MissionFuelInput
@@ -431,34 +489,7 @@ export async function buildMissionFuelSnapshot(
     return emptyMissionFuelSnapshot(currency);
   }
 
-  const waypoints: FuelWaypointInput[] = [
-    {
-      label: input.departureLocation || "HQ",
-      siteCode: input.departureLocation || "HQ",
-      lat: input.departureLat ?? null,
-      lng: input.departureLng ?? null,
-    },
-    ...input.stops.map((s) => ({
-      label: s.location,
-      siteCode: s.location,
-      lat: s.lat ?? null,
-      lng: s.lng ?? null,
-    })),
-  ];
-  const dest = input.destination.trim();
-  if (dest) {
-    const hasDest = waypoints
-      .slice(1)
-      .some((w) => String(w.label || "").toLowerCase() === dest.toLowerCase());
-    if (!hasDest) {
-      waypoints.push({
-        label: dest,
-        siteCode: dest,
-        lat: input.destinationLat ?? null,
-        lng: input.destinationLng ?? null,
-      });
-    }
-  }
+  const waypoints = missionFuelWaypoints(input);
 
   const estimate = await estimateFuelBudget(db, {
     organizationId: input.organizationId,
@@ -537,9 +568,14 @@ export async function recomputeMissionFuel(
   if (!m) return null;
   const stops = db
     .prepare(
-      "SELECT location, lat, lng FROM mission_stops WHERE mission_id = ? ORDER BY stop_order"
+      "SELECT location, lat, lng, notes FROM mission_stops WHERE mission_id = ? ORDER BY stop_order"
     )
-    .all(missionId) as Array<{ location: string; lat: number | null; lng: number | null }>;
+    .all(missionId) as Array<{
+      location: string;
+      lat: number | null;
+      lng: number | null;
+      notes: string | null;
+    }>;
   const vehicleId = String(m.assigned_vehicle_id || "").trim() || null;
   const snap = await buildMissionFuelSnapshot(db, {
     organizationId: String(m.organization_id || "1pwr_lesotho"),

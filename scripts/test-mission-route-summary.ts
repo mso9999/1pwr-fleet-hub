@@ -36,6 +36,35 @@ assert.equal(
   "HQ → KET"
 );
 
+assert.equal(
+  formatMissionRouteSummary({
+    departureLocation: "HQ",
+    destination: "LSB",
+    stops: [
+      { location: "MAT", stop_order: 1 },
+      { location: "MAS", stop_order: 2 },
+      { location: "LSB", stop_order: 3 },
+      { location: "HQ", stop_order: 4, notes: "Return leg" },
+    ],
+  }),
+  "HQ → MAT → MAS → LSB → HQ",
+  "round trip with stops, destination stored as a stop"
+);
+
+assert.equal(
+  formatMissionRouteSummary({
+    departureLocation: "HQ",
+    destination: "LSB",
+    stops: [
+      { location: "MAT", stop_order: 1 },
+      { location: "MAS", stop_order: 2 },
+      { location: "HQ", stop_order: 3, notes: "Return leg" },
+    ],
+  }),
+  "HQ → MAT → MAS → LSB → HQ",
+  "older round trip with stops: destination goes after the stops, before the way back"
+);
+
 const oldNotifierConcat = ["HQ", "KET", "HQ", "KET"].join(" → ");
 const fixed = formatMissionRouteSummary({
   departureLocation: "HQ",
