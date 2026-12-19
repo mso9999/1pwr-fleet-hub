@@ -42,16 +42,17 @@ One digest per person per run, listing reference, destination, planned end, days
 
 Audit entries (`record_mutation_log`, system actor): `unclosed_reminder` (stage, delivered or not, recipient **count**, never addresses), `unclosed_archive` (reason, timestamps, recipient count, delivery result; flags a departed trip that was never checked in; states the vehicle status was not changed), `unclosed_restore`.
 
-## Archiving a departed trip that never returned
+## Departed trips that never returned
 
-The trip and its mission become `archived_unclosed` and move to **Expired / deferred**. The **vehicle status is not changed** (it may still be out); the audit entry and the email say so.
+Trips that have already departed (`departed_at` set) and never checked back in are **never auto-archived**. They still receive the 1st and 2nd reminders (email and WhatsApp) and remain open for fleet management follow-up. Only unstarted/non-departed trips and approved missions with no trip are eligible for auto-archiving.
 
 ## Settings (server `.env`)
 
 | Variable | Default | |
 |---|---|---|
 | `FM_SMTP_HOST`, `FM_SMTP_PORT`, `FM_SMTP_USER`, `FM_SMTP_PASSWORD`, `FM_SMTP_FROM` | none | Required for any reminder. Without them nothing is sent or archived. |
-| `FM_UNCLOSED_ARCHIVE_ENABLED` | off | `1` allows the archive step. Off: the job only reminds. |
+| `FM_UNCLOSED_ARCHIVE_ENABLED` | off | `1` allows the archive step (non-departed trips and no-trip missions only). Off: the job only reminds. |
+| `FM_UNCLOSED_WA_ENABLED` | `1` (on) | Both email and WhatsApp reminders are enabled by default. Set `0` to disable WhatsApp reminders (uses `WA_BRIDGE_URL`, `WA_BRIDGE_SECRET`, and `WA_BRIDGE_GROUP_JID_BY_ORG`/`WA_BRIDGE_GROUP_JID`). |
 | `FM_UNCLOSED_REMIND1_DAYS` | 3 | |
 | `FM_UNCLOSED_REMIND2_DAYS` | 10 | |
 | `FM_UNCLOSED_ARCHIVE_DAYS` | 21 | |

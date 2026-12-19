@@ -218,6 +218,7 @@ const en = {
     stage: {
       none: "no reminder sent yet",
       first_sent: "1st reminder sent",
+      second_sent: "2nd reminder sent (fleet management follow-up)",
       archives_in: "2nd reminder sent, archives in {n} days",
       archives_next_run: "2nd reminder sent, archives on the next daily run",
     },
@@ -572,6 +573,7 @@ const fr: MessageTree = {
     stage: {
       none: "aucun rappel envoyé",
       first_sent: "1er rappel envoyé",
+      second_sent: "2e rappel envoyé (suivi gestion de flotte)",
       archives_in: "2e rappel envoyé, archivage dans {n} jours",
       archives_next_run: "2e rappel envoyé, archivage au prochain passage quotidien",
     },

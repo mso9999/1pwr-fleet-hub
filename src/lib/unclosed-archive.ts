@@ -64,6 +64,15 @@ export function unclosedArchiveEnabled(
   return ["1", "true", "yes", "on"].includes(String(env.FM_UNCLOSED_ARCHIVE_ENABLED ?? "").trim().toLowerCase());
 }
 
+/** True unless FM_UNCLOSED_WA_ENABLED is explicitly 0/false/no/off. Default ON: both email and WhatsApp remind. */
+export function unclosedWhatsappEnabled(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): boolean {
+  const raw = String(env.FM_UNCLOSED_WA_ENABLED ?? "").trim().toLowerCase();
+  if (!raw) return true;
+  return !["0", "false", "no", "off"].includes(raw);
+}
+
 export interface UnclosedState {
   /** First time the job or a reactivation put this item on the clock (audit only). */
   firstNoticeAt: Date | null;
@@ -135,7 +144,7 @@ function clockStart(plannedEnd: Date, state: UnclosedState): Date {
  * delivered and the full gaps.
  */
 export function decideUnclosed(
-  item: { plannedEnd: Date },
+  item: { plannedEnd: Date; departed?: boolean },
   state: UnclosedState,
   now: Date,
   cfg: UnclosedConfig = DEFAULT_UNCLOSED_CONFIG,
@@ -147,13 +156,15 @@ export function decideUnclosed(
       ? "remind2"
       : "none";
   }
+  // Trips that departed and never checked back in are never auto-archived; leave them to fleet management.
+  if (item.departed) return "none";
   return elapsed >= cfg.archiveDays && calendarDaysBetween(state.notice2At, now) >= cfg.archiveGapDays
     ? "archive"
     : "none";
 }
 
 /** Reminder state shown to users. */
-export type UnclosedLabelKey = "none" | "first_sent" | "archives_in";
+export type UnclosedLabelKey = "none" | "first_sent" | "second_sent" | "archives_in";
 
 export interface UnclosedView {
   daysOverdue: number;
@@ -165,7 +176,8 @@ export interface UnclosedView {
 }
 
 /** Earliest day an item whose 2nd reminder was delivered can be archived. */
-export function earliestArchiveDay(item: { plannedEnd: Date }, state: UnclosedState, cfg: UnclosedConfig): Date | null {
+export function earliestArchiveDay(item: { plannedEnd: Date; departed?: boolean }, state: UnclosedState, cfg: UnclosedConfig): Date | null {
+  if (item.departed) return null;
   if (!state.notice2At) return null;
   const byEnd = addCalendarDays(clockStart(item.plannedEnd, state), cfg.archiveDays);
   const byGap = addCalendarDays(state.notice2At, cfg.archiveGapDays);
@@ -174,7 +186,7 @@ export function earliestArchiveDay(item: { plannedEnd: Date }, state: UnclosedSt
 
 /** Days overdue and the reminder-stage label; the tile, the list endpoints and the job read this. */
 export function describeUnclosed(
-  item: { plannedEnd: Date },
+  item: { plannedEnd: Date; departed?: boolean },
   state: UnclosedState,
   now: Date,
   cfg: UnclosedConfig = DEFAULT_UNCLOSED_CONFIG,
@@ -182,6 +194,9 @@ export function describeUnclosed(
   const due = decideUnclosed(item, state, now, cfg);
   const overdue = daysOverdue(item.plannedEnd, now);
   if (state.notice2At) {
+    if (item.departed) {
+      return { daysOverdue: overdue, due, labelKey: "second_sent", daysUntilArchive: null };
+    }
     const day = earliestArchiveDay(item, state, cfg);
     const left = day ? Math.max(0, calendarDaysBetween(now, day)) : 0;
     return { daysOverdue: overdue, due, labelKey: "archives_in", daysUntilArchive: left };
@@ -221,11 +236,12 @@ export interface UnclosedAnnotation {
 
 /** Tile text for a reminder stage; `labels` is the `unclosed.stage` tree of src/i18n/messages.ts. */
 export function unclosedLabelText(
-  labels: { none: string; first_sent: string; archives_in: string; archives_next_run: string },
+  labels: { none: string; first_sent: string; second_sent?: string; archives_in: string; archives_next_run: string },
   view: Pick<UnclosedView, "labelKey" | "daysUntilArchive">,
 ): string {
   if (view.labelKey === "none") return labels.none;
   if (view.labelKey === "first_sent") return labels.first_sent;
+  if (view.labelKey === "second_sent") return labels.second_sent ?? labels.first_sent;
   const n = view.daysUntilArchive ?? 0;
   return n <= 0 ? labels.archives_next_run : labels.archives_in.replace("{n}", String(n));
 }

@@ -16,6 +16,7 @@ import {
   describeUnclosed,
   loadUnclosedConfig,
   unclosedArchiveEnabled,
+  unclosedWhatsappEnabled,
   unclosedLabelText,
   EMPTY_UNCLOSED_STATE,
   type UnclosedState,
@@ -334,21 +335,30 @@ async function main(): Promise<void> {
     assert.equal(col(db, "trips", "t-dep", "lifecycle_status"), "active");
 
     const on = await runUnclosedArchive(db, { now: at("2027-01-02T07:00:00Z"), sendMail: m.fn, archiveEnabled: true, ...base });
-    assert.equal(on.archived, 4);
+    assert.equal(on.archived, 3, "only non-departed trips and no-trip missions are archived; departed trips are excluded");
     assert.ok(m.sent.every((x) => x.subject.startsWith("[Fleet Hub] Archived")));
     assert.equal(countRows(), rowsBefore, "archiving never deletes rows");
 
-    // Trip: archived, previous status kept, vehicle untouched, linked mission archived with it.
-    assert.equal(col(db, "trips", "t-dep", "lifecycle_status"), "archived_unclosed");
-    assert.equal(col(db, "trips", "t-dep", "unclosed_prev_status"), "active");
-    assert.equal(typeof col(db, "trips", "t-dep", "unclosed_archived_at"), "string");
-    assert.equal(col(db, "trips", "t-dep", "checkin_at"), null);
-    assert.equal(col(db, "vehicles", VEH, "status"), "deployed", "vehicle status is not changed when archiving a departed trip");
-    assert.equal(col(db, "missions", "m-trip-dep", "lifecycle_status"), "archived_unclosed");
+    // Departed trip that never checked back in MUST NOT be auto-archived (left to fleet management).
+    assert.equal(col(db, "trips", "t-dep", "lifecycle_status"), "active");
+    assert.equal(col(db, "trips", "t-dep", "unclosed_archived_at"), null);
+    assert.equal(col(db, "missions", "m-trip-dep", "lifecycle_status"), "active");
+    assert.equal(col(db, "vehicles", VEH, "status"), "deployed");
+    assert.equal(
+      archiveUnclosed(db, "trip", "t-dep", "2027-01-02T07:00:00Z", { plannedEnd: "2026-09-06", daysOverdue: 118, recipients: 1, delivered: true, departed: true }).archived,
+      false,
+      "SQL guard refuses to auto-archive a departed trip even if called directly",
+    );
+
+    // Non-departed trip and no-trip mission ARE archived; linked mission archived with non-departed trip.
+    assert.equal(col(db, "trips", "t-planned", "lifecycle_status"), "archived_unclosed");
+    assert.equal(col(db, "trips", "t-planned", "unclosed_prev_status"), "active");
+    assert.equal(typeof col(db, "trips", "t-planned", "unclosed_archived_at"), "string");
+    assert.equal(col(db, "missions", "m-trip-planned", "lifecycle_status"), "archived_unclosed");
     assert.equal(col(db, "missions", "m-notrip", "lifecycle_status"), "archived_unclosed");
 
-    // Audit: system actor, stage, recipient COUNT, delivery, vehicle flag; no addresses.
-    const audit = db.prepare("SELECT * FROM record_mutation_log WHERE action = 'unclosed_archive' AND entity_type = 'trip' AND entity_id = 't-dep'").get() as
+    // Audit: system actor, stage, recipient COUNT, delivery; no addresses.
+    const audit = db.prepare("SELECT * FROM record_mutation_log WHERE action = 'unclosed_archive' AND entity_type = 'trip' AND entity_id = 't-planned'").get() as
       | { actor_id: string; reason: string; after_json: string }
       | undefined;
     assert.ok(audit);
@@ -356,46 +366,80 @@ async function main(): Promise<void> {
     const after = JSON.parse(audit.after_json) as Record<string, unknown>;
     assert.equal(after.status, "archived_unclosed");
     assert.equal(after.stage, "archive");
-    assert.equal(after.departedNeverCheckedIn, true);
     assert.equal(after.vehicleStatusChanged, false);
     assert.equal(typeof after.recipients, "number");
     assert.ok(!audit.after_json.includes("@"));
     const reminders = db.prepare("SELECT COUNT(*) AS n FROM record_mutation_log WHERE action = 'unclosed_reminder' AND entity_id = 't-dep'").get() as { n: number };
-    assert.ok(reminders.n >= 3, "every reminder attempt is audited");
+    assert.ok(reminders.n >= 3, "every reminder attempt is audited for departed trips too");
     assert.ok(!(db.prepare("SELECT group_concat(after_json) AS j FROM record_mutation_log WHERE action LIKE 'unclosed_%'").get() as { j: string }).j.includes("@"));
 
-    // Archived rows leave the candidate list.
-    assert.deepEqual(loadUnclosedCandidates(db).map((c) => c.id), ["m-future"], "archived items leave the candidate list");
+    // Archived rows leave the candidate list; departed trip stays in candidates for fleet management.
+    assert.deepEqual(loadUnclosedCandidates(db).map((c) => c.id).sort(), ["m-future", "t-dep"], "archived items leave; departed trip stays");
   }
 
   // ---------- restore (Reactivate): previous status back, clock restarts ----------
   {
     const actor = { id: "u-fleet", name: "Fleet Lead", role: "fleet_lead", department: "" };
     const rowsBefore = countRows();
-    const r = restoreUnclosed(db, "mission", "m-trip-dep", "2027-01-03T08:00:00.000Z", actor, "still needed");
+    const r = restoreUnclosed(db, "mission", "m-trip-planned", "2027-01-03T08:00:00.000Z", actor, "still needed");
     assert.equal(r.restored, true);
-    assert.deepEqual(r.alsoRestored, ["t-dep"]);
-    assert.equal(col(db, "missions", "m-trip-dep", "lifecycle_status"), "active");
-    assert.equal(col(db, "trips", "t-dep", "lifecycle_status"), "active");
-    assert.equal(col(db, "trips", "t-dep", "unclosed_notice1_at"), null);
-    assert.equal(col(db, "trips", "t-dep", "unclosed_notice2_at"), null);
-    assert.equal(col(db, "trips", "t-dep", "unclosed_prev_status"), null);
-    assert.equal(col(db, "trips", "t-dep", "unclosed_first_notice_at"), "2027-01-03T08:00:00.000Z");
+    assert.deepEqual(r.alsoRestored, ["t-planned"]);
+    assert.equal(col(db, "missions", "m-trip-planned", "lifecycle_status"), "active");
+    assert.equal(col(db, "trips", "t-planned", "lifecycle_status"), "active");
+    assert.equal(col(db, "trips", "t-planned", "unclosed_notice1_at"), null);
+    assert.equal(col(db, "trips", "t-planned", "unclosed_notice2_at"), null);
+    assert.equal(col(db, "trips", "t-planned", "unclosed_prev_status"), null);
+    assert.equal(col(db, "trips", "t-planned", "unclosed_first_notice_at"), "2027-01-03T08:00:00.000Z");
     assert.equal(countRows(), rowsBefore);
-    assert.equal(restoreUnclosed(db, "mission", "m-trip-dep", "2027-01-03T09:00:00.000Z", actor, "again").restored, false, "restoring twice is a no-op");
-    const restoreAudit = db.prepare("SELECT actor_id FROM record_mutation_log WHERE action = 'unclosed_restore' AND entity_id = 't-dep'").get() as { actor_id: string };
+    assert.equal(restoreUnclosed(db, "mission", "m-trip-planned", "2027-01-03T09:00:00.000Z", actor, "again").restored, false, "restoring twice is a no-op");
+    const restoreAudit = db.prepare("SELECT actor_id FROM record_mutation_log WHERE action = 'unclosed_restore' AND entity_id = 't-planned'").get() as { actor_id: string };
     assert.equal(restoreAudit.actor_id, "u-fleet");
 
     // Not instantly re-archived, not even re-reminded for 3 days.
     const m = mailer();
     const same = await runUnclosedArchive(db, { now: at("2027-01-03T12:00:00Z"), sendMail: m.fn, archiveEnabled: true, ...base });
-    assert.equal(same.items.filter((i) => i.id === "t-dep").length, 0);
+    assert.equal(same.items.filter((i) => i.id === "t-planned").length, 0);
     const d2 = await runUnclosedArchive(db, { now: at("2027-01-05T12:00:00Z"), sendMail: m.fn, archiveEnabled: true, ...base });
-    assert.equal(d2.items.filter((i) => i.id === "t-dep").length, 0);
+    assert.equal(d2.items.filter((i) => i.id === "t-planned").length, 0);
     const d3 = await runUnclosedArchive(db, { now: at("2027-01-06T12:00:00Z"), sendMail: m.fn, archiveEnabled: true, ...base });
-    const again = d3.items.find((i) => i.id === "t-dep");
+    const again = d3.items.find((i) => i.id === "t-planned");
     assert.equal(again?.stage, "remind1");
-    assert.equal(col(db, "trips", "t-dep", "lifecycle_status"), "active");
+    assert.equal(col(db, "trips", "t-planned", "lifecycle_status"), "active");
+  }
+
+  // ---------- WhatsApp reminders enabled by default alongside email ----------
+  {
+    assert.equal(unclosedWhatsappEnabled({}), true, "FM_UNCLOSED_WA_ENABLED defaults to ON");
+    assert.equal(unclosedWhatsappEnabled({ FM_UNCLOSED_WA_ENABLED: "1" }), true);
+    assert.equal(unclosedWhatsappEnabled({ FM_UNCLOSED_WA_ENABLED: "0" }), false);
+    assert.equal(unclosedWhatsappEnabled({ FM_UNCLOSED_WA_ENABLED: "false" }), false);
+    assert.equal(
+      decideUnclosed({ plannedEnd: at("2026-09-06T00:00:00Z"), departed: true }, { firstNoticeAt: at("2026-12-15T00:00:00Z"), restartAt: null, notice1At: at("2026-12-15T00:00:00Z"), notice2At: at("2026-12-22T00:00:00Z") }, at("2027-02-01T00:00:00Z")),
+      "none",
+      "departed trips never enter archive stage",
+    );
+    assert.equal(
+      earliestArchiveDay({ plannedEnd: at("2026-09-06T00:00:00Z"), departed: true }, { firstNoticeAt: at("2026-12-15T00:00:00Z"), restartAt: null, notice1At: at("2026-12-15T00:00:00Z"), notice2At: at("2026-12-22T00:00:00Z") }, DEFAULT_UNCLOSED_CONFIG),
+      null,
+      "departed trips have no earliestArchiveDay",
+    );
+    mission(db, "m-wa-both", { end: "2027-03-01", org: ORG });
+    const mBoth = mailer();
+    const waSent: Array<{ organizationId: string; country: string; text: string }> = [];
+    const bothRes = await runUnclosedArchive(db, {
+      now: at("2027-03-10T07:00:00Z"),
+      sendMail: mBoth.fn,
+      sendWhatsApp: async (msg) => { waSent.push(msg); return { ok: true }; },
+      archiveEnabled: false,
+      ...base,
+    });
+    assert.equal(bothRes.whatsappEnabled, true);
+    assert.equal(bothRes.whatsappAvailable, true);
+    assert.ok(bothRes.emailsSent >= 1, "email reminder sent");
+    assert.equal(bothRes.whatsappSent, 1, "WhatsApp reminder sent alongside email");
+    assert.equal(waSent.length, 1);
+    assert.equal(waSent[0].organizationId, ORG);
+    assert.ok(waSent[0].text.includes("https://fm.test/vehicle-requests"));
   }
 
   // ---------- Benin items are emailed in French ----------

@@ -85,7 +85,8 @@ export function archiveUnclosed(
               `UPDATE trips
                SET lifecycle_status = ?, unclosed_prev_status = COALESCE(NULLIF(lifecycle_status, ''), 'active'), unclosed_archived_at = ?
                WHERE id = ? AND COALESCE(lifecycle_status, 'active') = 'active'
-                 AND (checkin_at IS NULL OR trim(checkin_at) = '')`,
+                 AND (checkin_at IS NULL OR trim(checkin_at) = '')
+                 AND (departed_at IS NULL OR trim(departed_at) = '')`,
             )
             .run(UNCLOSED_ARCHIVED_STATUS, nowIso, id)
         : db

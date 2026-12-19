@@ -12,12 +12,14 @@
  */
 import type Database from "better-sqlite3";
 import { mailerConfigured, sendMail, type MailMessage, type MailResult } from "@/lib/mailer";
+import { resolveApprovalGroupJid } from "@/lib/wa-approval-routing";
 import { refLabel } from "@/lib/human-ref";
 import {
   describeUnclosed,
   earliestArchiveDay,
   loadUnclosedConfig,
   unclosedArchiveEnabled,
+  unclosedWhatsappEnabled,
   type UnclosedConfig,
   type UnclosedKind,
   type UnclosedStage,
@@ -30,13 +32,60 @@ import type { Locale } from "@/i18n/messages";
 
 export type SendMailFn = (message: MailMessage) => Promise<MailResult>;
 
+export interface WhatsAppDigestMessage {
+  organizationId: string;
+  country: string;
+  text: string;
+}
+
+export type WhatsAppSendResult = { ok: true; skipped?: string } | { ok: false; error?: string; skipped?: string };
+export type SendWhatsAppFn = (message: WhatsAppDigestMessage) => Promise<WhatsAppSendResult>;
+
+export function whatsappBridgeConfigured(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): boolean {
+  return Boolean((env.WA_BRIDGE_URL || "").trim() && (env.WA_BRIDGE_SECRET || "").trim());
+}
+
+export async function sendUnclosedWhatsApp(message: WhatsAppDigestMessage): Promise<WhatsAppSendResult> {
+  const url = (process.env.WA_BRIDGE_URL || "").replace(/\/$/, "");
+  const secret = process.env.WA_BRIDGE_SECRET || "";
+  if (!url || !secret) return { ok: false, skipped: "WA_BRIDGE_URL/SECRET not configured" };
+  const { jid, reason } = resolveApprovalGroupJid({
+    organizationId: message.organizationId,
+    country: message.country,
+  });
+  if (!jid) return { ok: false, skipped: reason || "no WhatsApp group configured" };
+  if (process.env.WA_BRIDGE_DRY_RUN === "1") {
+    return { ok: true, skipped: "dry-run" };
+  }
+  try {
+    const res = await fetch(`${url}/broadcast`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Bridge-Secret": secret },
+      body: JSON.stringify({ jid, text: message.text }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      const body = (await res.text().catch(() => "")).slice(0, 120);
+      return { ok: false, error: `bridge ${res.status}: ${body}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export interface UnclosedRunOptions {
   now?: Date;
   dryRun?: boolean;
   sendMail?: SendMailFn;
+  sendWhatsApp?: SendWhatsAppFn;
   cfg?: UnclosedConfig;
   /** Overrides FM_UNCLOSED_ARCHIVE_ENABLED (tests). */
   archiveEnabled?: boolean;
+  /** Overrides FM_UNCLOSED_WA_ENABLED (tests). Default: enabled. */
+  whatsappEnabled?: boolean;
   /** Overrides the mail-channel check (tests that inject sendMail are treated as configured). */
   baseUrl?: string;
 }
@@ -72,6 +121,8 @@ export interface UnclosedRunSummary {
   ranAt: string;
   archiveEnabled: boolean;
   mailAvailable: boolean;
+  whatsappEnabled: boolean;
+  whatsappAvailable: boolean;
   evaluated: number;
   /** Items with a stage due, before the per-run cap. */
   due: Record<"remind1" | "remind2" | "archive", number>;
@@ -82,6 +133,8 @@ export interface UnclosedRunSummary {
   archived: number;
   emailsSent: number;
   emailFailures: number;
+  whatsappSent: number;
+  whatsappFailures: number;
   deferredMaxPerRun: number;
   items: UnclosedRunItem[];
 }
@@ -147,8 +200,12 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
   const dryRun = !!opts.dryRun;
   const cfg = opts.cfg ?? loadUnclosedConfig();
   const archiveEnabled = opts.archiveEnabled ?? unclosedArchiveEnabled();
+  const whatsappEnabled = opts.whatsappEnabled ?? unclosedWhatsappEnabled();
   const mail: SendMailFn = opts.sendMail ?? sendMail;
   const mailAvailable = opts.sendMail ? true : mailerConfigured();
+  const wa: SendWhatsAppFn = opts.sendWhatsApp ?? sendUnclosedWhatsApp;
+  const whatsappAvailable = whatsappEnabled && (opts.sendWhatsApp ? true : whatsappBridgeConfigured());
+  const anyChannelAvailable = mailAvailable || whatsappAvailable;
   const baseUrl = opts.baseUrl || process.env.FLEET_PUBLIC_BASE_URL || "https://fm.1pwrafrica.com";
 
   const summary: UnclosedRunSummary = {
@@ -156,6 +213,8 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
     ranAt: nowIso,
     archiveEnabled,
     mailAvailable,
+    whatsappEnabled,
+    whatsappAvailable,
     evaluated: 0,
     due: { remind1: 0, remind2: 0, archive: 0 },
     dueByKind: { trip: 0, mission: 0 },
@@ -165,6 +224,8 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
     archived: 0,
     emailsSent: 0,
     emailFailures: 0,
+    whatsappSent: 0,
+    whatsappFailures: 0,
     deferredMaxPerRun: 0,
     items: [],
   };
@@ -199,14 +260,14 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
     return { due: d, detail, recipients: recipientsFor(db, d.c, detail, d.stage), delivered: false, outcome: "not_delivered" };
   });
 
-  // Archive needs the feature switch and a working mail channel; otherwise it is a no-op.
+  // Archive needs the feature switch and at least one working notification channel; otherwise it is a no-op.
   const sendable = work.filter((w) => {
     if (w.due.stage !== "archive") return true;
     if (!archiveEnabled) {
       w.outcome = "archive_disabled";
       return false;
     }
-    if (!mailAvailable) {
+    if (!anyChannelAvailable) {
       w.outcome = "mail_unavailable";
       return false;
     }
@@ -217,16 +278,18 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
     for (const w of sendable) {
       w.outcome = w.due.stage === "remind1" ? "would_remind1" : w.due.stage === "remind2" ? "would_remind2" : "would_archive";
     }
-  } else if (!mailAvailable) {
+  } else if (!anyChannelAvailable) {
     for (const w of sendable) w.outcome = "mail_unavailable";
     summary.remindersNotDelivered += sendable.length;
     if (sendable.length > 0) {
-      console.warn(`[unclosed-archive] mail not configured (FM_SMTP_*): ${sendable.length} reminder(s) not delivered; nothing recorded as sent, nothing archived`);
+      console.warn(`[unclosed-archive] neither mail (FM_SMTP_*) nor WhatsApp (WA_BRIDGE_*) configured: ${sendable.length} reminder(s) not delivered; nothing recorded as sent, nothing archived`);
     }
   } else {
-    // One digest per person (and language) per run.
+    // One email digest per person (and language) per run, plus one WhatsApp digest per org/country per run.
     interface Group { email: string; locale: Locale; items: Array<{ w: Work; digest: DigestItem }> }
+    interface WaGroup { organizationId: string; country: string; locale: Locale; items: Array<{ w: Work; digest: DigestItem }> }
     const groups = new Map<string, Group>();
+    const waGroups = new Map<string, WaGroup>();
     for (const w of sendable) {
       const locale = emailLocaleFor(w.due.c.country);
       const view = describeUnclosed(w.due.c, w.due.c.state, now, cfg);
@@ -244,26 +307,61 @@ export async function runUnclosedArchive(db: Database.Database, opts: UnclosedRu
         departed: w.due.c.departed,
         archiveOn,
       };
-      const add = (email: string, ccFleet: boolean) => {
-        const key = `${email}|${locale}`;
-        const g = groups.get(key) ?? { email, locale, items: [] };
-        g.items.push({ w, digest: { ...base, ccFleet } });
-        groups.set(key, g);
-      };
-      for (const e of w.recipients.direct) add(e, false);
-      for (const e of w.recipients.fleet) add(e, true);
+      if (mailAvailable) {
+        const add = (email: string, ccFleet: boolean) => {
+          const key = `${email}|${locale}`;
+          const g = groups.get(key) ?? { email, locale, items: [] };
+          g.items.push({ w, digest: { ...base, ccFleet } });
+          groups.set(key, g);
+        };
+        for (const e of w.recipients.direct) add(e, false);
+        for (const e of w.recipients.fleet) add(e, true);
+      }
+      if (whatsappAvailable) {
+        const waKey = `${w.due.c.organizationId}|${w.due.c.country}|${locale}`;
+        const wg = waGroups.get(waKey) ?? {
+          organizationId: w.due.c.organizationId,
+          country: w.due.c.country,
+          locale,
+          items: [],
+        };
+        wg.items.push({ w, digest: { ...base, ccFleet: false } });
+        waGroups.set(waKey, wg);
+      }
     }
     const reached = new Map<Work, number>();
-    for (const g of groups.values()) {
-      const digests = g.items.map((i) => i.digest);
-      const result = await mail({
-        to: [g.email],
-        subject: digestSubject(digests, g.locale),
-        text: digestText(digests, g.locale, baseUrl),
-      });
-      if (result.ok) summary.emailsSent += 1;
-      else summary.emailFailures += 1;
-      if (result.ok) for (const i of g.items) reached.set(i.w, (reached.get(i.w) ?? 0) + 1);
+    if (mailAvailable) {
+      for (const g of groups.values()) {
+        const digests = g.items.map((i) => i.digest);
+        const result = await mail({
+          to: [g.email],
+          subject: digestSubject(digests, g.locale),
+          text: digestText(digests, g.locale, baseUrl),
+        });
+        if (result.ok) summary.emailsSent += 1;
+        else summary.emailFailures += 1;
+        if (result.ok) for (const i of g.items) reached.set(i.w, (reached.get(i.w) ?? 0) + 1);
+      }
+    }
+    if (whatsappAvailable) {
+      for (const wg of waGroups.values()) {
+        const digests = wg.items.map((i) => i.digest);
+        const subject = digestSubject(digests, wg.locale);
+        const body = digestText(digests, wg.locale, baseUrl);
+        const result = await wa({
+          organizationId: wg.organizationId,
+          country: wg.country,
+          text: `*${subject}*
+
+${body}`,
+        });
+        if (result.ok) {
+          summary.whatsappSent += 1;
+          for (const i of wg.items) reached.set(i.w, (reached.get(i.w) ?? 0) + 1);
+        } else {
+          summary.whatsappFailures += 1;
+        }
+      }
     }
     for (const w of sendable) {
       const delivered = (reached.get(w) ?? 0) > 0;
