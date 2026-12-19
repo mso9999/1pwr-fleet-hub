@@ -51,6 +51,18 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    slug: "fleet-triage-sign-in",
+    title: "Start with the Fleet recovery queue",
+    summary: "Fleet leads see their country’s down vehicles and next steps when opening the dashboard after signing in.",
+    category: "feature",
+    audience: "fleet_lead",
+    effectiveAt: "2026-12-18",
+    pages: [{
+      title: "Work the queue",
+      bodyMd: "Open Fleet Triage to review the lowest documented repair costs and any current SITREP recommendations. Use the links on the prompt to complete a diagnosis, check an existing PR, or request a missing price. If there are no down vehicles, nothing pops up. Not now dismisses the prompt for this sign-in; it does not complete triage.",
+    }],
+  },
+  {
     slug: "fuel-request-follows-the-trip",
     title: "Fuel requests follow the trip",
     summary:

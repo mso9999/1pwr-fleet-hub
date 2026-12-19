@@ -1389,6 +1389,12 @@ function migrateEhsOperatorRegister(db: Database.Database): void {
     }
   }
 
+  // Do not count these columns toward the historical assessment backfill.
+  for (const col of ["provisional_issued_at", "provisional_expires_at",
+    "provisional_issued_by", "provisional_reason", "provisional_revoked_at", "provisional_completed_at", "provisional_licence_basis"]) {
+    if (!has(col)) db.exec(`ALTER TABLE ehs_approved_drivers ADD COLUMN ${col} TEXT DEFAULT NULL`);
+  }
+
   // One-shot back-fill of the new tri-state assessments from the legacy date columns.
   // Reaction remains reaction; hearing stays pending so EHS has to deliberately confirm
   // the new test (which was not in the old schema).
@@ -1951,6 +1957,7 @@ function migrateDriverVehicleChecksSchema(db: Database.Database): void {
     ["equip_tool_pliers", "INTEGER NOT NULL DEFAULT 1"],
     ["equip_tool_tow_straps", "INTEGER NOT NULL DEFAULT 1"],
     ["equip_tool_inverter", "INTEGER NOT NULL DEFAULT 1"],
+    ["office_toolkit_status", "TEXT DEFAULT NULL"],
     ["has_exceptions", "INTEGER NOT NULL DEFAULT 0"],
     ["exception_items", "TEXT NOT NULL DEFAULT '[]'"],
     ["exception_approved", "INTEGER NOT NULL DEFAULT 0"],
@@ -2177,6 +2184,7 @@ function createPhase1Tables(db: Database.Database): void {
       equip_tool_pliers INTEGER NOT NULL DEFAULT 1,
       equip_tool_tow_straps INTEGER NOT NULL DEFAULT 1,
       equip_tool_inverter INTEGER NOT NULL DEFAULT 1,
+      office_toolkit_status TEXT DEFAULT NULL,
 
       -- Exception workflow
       has_exceptions INTEGER NOT NULL DEFAULT 0,
@@ -2279,6 +2287,17 @@ function createPhase1Tables(db: Database.Database): void {
     -- be missing on legacy post_deployment_checks tables that pre-date the column —
     -- CREATE TABLE IF NOT EXISTS is a no-op on existing tables, so the column is added
     -- by ALTER there, and an unguarded index here would throw "no such column: trip_id".
+
+    CREATE TABLE IF NOT EXISTS fleet_recovery_reviews (
+      organization_id TEXT NOT NULL REFERENCES organizations(id),
+      sitrep_reference TEXT NOT NULL,
+      basis TEXT NOT NULL,
+      adjustments TEXT NOT NULL,
+      reviewed_at TEXT NOT NULL,
+      PRIMARY KEY (organization_id, sitrep_reference)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fleet_recovery_reviews_recent
+      ON fleet_recovery_reviews(organization_id, reviewed_at DESC);
 
     CREATE TABLE IF NOT EXISTS pr_cost_cache (
       id TEXT PRIMARY KEY,

@@ -37,6 +37,7 @@ jobs:
           HR_API_BASE_URL: ${{ secrets.HR_API_BASE_URL }}
           HR_API_KEY: ${{ secrets.HR_API_KEY }}
           FLEET_INTEGRATION_API_KEY: ${{ secrets.FLEET_INTEGRATION_API_KEY }}
+          FLEET_SITREP_REVIEW_KEY: ${{ secrets.FLEET_SITREP_REVIEW_KEY }}
           DRAFT_CLEANUP_SECRET: ${{ secrets.DRAFT_CLEANUP_SECRET }}
           FLEET_HR_API_KEY: ${{ secrets.FLEET_HR_API_KEY }}
           FLEET_HR_API_ALLOWED_IPS: ${{ secrets.FLEET_HR_API_ALLOWED_IPS }}
@@ -52,7 +53,7 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ec2-user
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: HR_API_BASE_URL,HR_API_KEY,FLEET_INTEGRATION_API_KEY,DRAFT_CLEANUP_SECRET,FLEET_HR_API_KEY,FLEET_HR_API_ALLOWED_IPS,FLEET_PUBLIC_BASE_URL,FM_SMTP_HOST,FM_SMTP_PORT,FM_SMTP_USER,FM_SMTP_PASSWORD,WA_BRIDGE_URL,WA_BRIDGE_SECRET,WA_BRIDGE_GROUP_JID
+          envs: HR_API_BASE_URL,HR_API_KEY,FLEET_INTEGRATION_API_KEY,FLEET_SITREP_REVIEW_KEY,DRAFT_CLEANUP_SECRET,FLEET_HR_API_KEY,FLEET_HR_API_ALLOWED_IPS,FLEET_PUBLIC_BASE_URL,FM_SMTP_HOST,FM_SMTP_PORT,FM_SMTP_USER,FM_SMTP_PASSWORD,WA_BRIDGE_URL,WA_BRIDGE_SECRET,WA_BRIDGE_GROUP_JID
           script: |
             set -e
             cd /var/www/fleet-hub
@@ -65,6 +66,11 @@ jobs:
             # Dedupe any prior HR_API_* lines before appending so re-runs
             # stay idempotent and rotations land cleanly.
             touch /var/www/fleet-hub/.env
+            if [ -n "$FLEET_SITREP_REVIEW_KEY" ]; then
+              chmod 600 /var/www/fleet-hub/.env
+              sed -i '/^FLEET_SITREP_REVIEW_KEY=/d' /var/www/fleet-hub/.env
+              printf 'FLEET_SITREP_REVIEW_KEY=%s\n' "$FLEET_SITREP_REVIEW_KEY" >> /var/www/fleet-hub/.env
+            fi
             sed -i.bak '/^HR_API_BASE_URL=/d; /^HR_API_KEY=/d; /^FLEET_INTEGRATION_API_KEY=/d; /^DRAFT_CLEANUP_SECRET=/d; /^FLEET_HR_API_KEY=/d; /^FLEET_HR_API_ALLOWED_IPS=/d; /^FLEET_PUBLIC_BASE_URL=/d' /var/www/fleet-hub/.env
             if [ -n "$HR_API_BASE_URL" ] && [ -n "$HR_API_KEY" ]; then
               printf 'HR_API_BASE_URL=%s\n' "$HR_API_BASE_URL" >> /var/www/fleet-hub/.env

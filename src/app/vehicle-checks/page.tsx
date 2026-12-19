@@ -1,5 +1,6 @@
 "use client";
 
+import { officeToolkitStatusLabel } from "@/lib/office-toolkit";
 import { useEffect, useState, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -368,6 +369,9 @@ function CheckCard({
                   <span> · {check.route_from} → {check.route_to}</span>
                 )}
               </div>
+              {officeToolkitStatusLabel(check.office_toolkit_status) && (
+                <p className="text-xs text-zinc-500">{officeToolkitStatusLabel(check.office_toolkit_status)}</p>
+              )}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">

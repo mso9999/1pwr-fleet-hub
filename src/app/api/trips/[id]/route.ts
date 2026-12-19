@@ -1,5 +1,6 @@
 import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
+import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
@@ -94,7 +95,16 @@ export async function PATCH(
 
   const existing = db.prepare("SELECT * FROM trips WHERE id = ?").get(id);
   if (!existing) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
-  const beforeSnap = tripAuditSubset(existing as Record<string, unknown>);
+  const priorTrip = existing as Record<string, unknown>;
+  const beforeSnap = tripAuditSubset(priorTrip);
+  if (!priorTrip.departed_at && !priorTrip.checkin_at &&
+      (body.driverId !== undefined || body.checkoutAt !== undefined) && priorTrip.vehicle_id) {
+    const provisionalBlock = issuedProvisionalDriverBlock(db, String(priorTrip.organization_id || "1pwr_lesotho"),
+      String(body.driverId ?? priorTrip.driver_id ?? ""), {
+        vehicleId: String(priorTrip.vehicle_id), throughDate: String(priorTrip.expected_return_at || ""),
+      });
+    if (provisionalBlock) return NextResponse.json({ error: provisionalBlock, reason: "provisional_driver" }, { status: 409 });
+  }
 
   const allowedFields: Record<string, string> = {
     driverName: "driver_name",

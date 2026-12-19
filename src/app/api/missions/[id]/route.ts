@@ -1,4 +1,5 @@
 import { resolveIdParam } from "@/lib/human-ref";
+import { submitWithMissionDuplicateReview } from "@/lib/mission-submission-review";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -269,12 +270,22 @@ export async function PATCH(
       return NextResponse.json({ error: "Not allowed to submit this draft mission." }, { status: 403 });
     }
     const beforeSnap = missionAuditSubset(row);
-    db.prepare(
-      `UPDATE missions
-       SET approval_status = 'pending', approved_by_id = '', approved_by_name = '',
-           approved_at = NULL, rejection_reason = '', stale_approval_warned_at = '', updated_at = ?
-       WHERE id = ?`
-    ).run(now, id);
+    const review = submitWithMissionDuplicateReview(db, {
+      organizationId: orgId, createdById: String(row.created_by_id || ""),
+      title: String(row.title || ""), destination: String(row.destination || ""),
+      departureLocation: String(row.departure_location || "HQ"),
+      departureDate: String(row.departure_date || ""), returnDate: String(row.return_date || ""),
+      excludeMissionId: id,
+    }, body.duplicateReview, actorFrom(user), () => {
+      db.prepare(
+        `UPDATE missions
+         SET approval_status = 'pending', approved_by_id = '', approved_by_name = '',
+             approved_at = NULL, rejection_reason = '', stale_approval_warned_at = '', updated_at = ?
+         WHERE id = ?`
+      ).run(now, id);
+      return id;
+    });
+    if (!review.ok) return NextResponse.json(review.review, { status: 409 });
     const updated = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
     recordMutation(db, {
       entityType: "mission",
@@ -284,7 +295,7 @@ export async function PATCH(
       actor: actorFrom(user),
       before: beforeSnap,
       after: missionAuditSubset(updated),
-      reason: "draft_submitted_for_approval",
+      reason: review.separateReason ? `Separate mission: ${review.separateReason}` : "draft_submitted_for_approval",
     });
     await notifyMissionApproversOfSubmission(db, id, "submit");
     return NextResponse.json(updated);
@@ -347,10 +358,20 @@ export async function PATCH(
       );
     }
     const beforeSnap = missionAuditSubset(row);
-    db.prepare(
-      `UPDATE missions SET approval_status = 'pending', approved_by_id = '', approved_by_name = '',
-       approved_at = NULL, rejection_reason = '', stale_approval_warned_at = '', updated_at = ? WHERE id = ?`
-    ).run(now, id);
+    const review = submitWithMissionDuplicateReview(db, {
+      organizationId: orgId, createdById: String(row.created_by_id || ""),
+      title: String(row.title || ""), destination: String(row.destination || ""),
+      departureLocation: String(row.departure_location || "HQ"),
+      departureDate: String(row.departure_date || ""), returnDate: String(row.return_date || ""),
+      excludeMissionId: id,
+    }, body.duplicateReview, actorFrom(user), () => {
+      db.prepare(
+        `UPDATE missions SET approval_status = 'pending', approved_by_id = '', approved_by_name = '',
+         approved_at = NULL, rejection_reason = '', stale_approval_warned_at = '', updated_at = ? WHERE id = ?`
+      ).run(now, id);
+      return id;
+    });
+    if (!review.ok) return NextResponse.json(review.review, { status: 409 });
     const updated = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
     recordMutation(db, {
       entityType: "mission",
@@ -360,7 +381,7 @@ export async function PATCH(
       actor: actorFrom(user),
       before: beforeSnap,
       after: missionAuditSubset(updated),
-      reason: "resubmitted_for_approval",
+      reason: review.separateReason ? `Separate mission: ${review.separateReason}` : "resubmitted_for_approval",
     });
     await notifyMissionApproversOfSubmission(db, id, "resubmit");
     const hrRequestId = String(updated.hr_request_id || "").trim();
@@ -494,12 +515,21 @@ export async function PATCH(
       returnDate: nextRet,
       excludeMissionId: id,
     });
-    if (similar.length > 0) {
+    const alreadyMatched = new Set(findSimilarActiveMissions(db, {
+      organizationId: orgId,
+      createdById: String(row.created_by_id || ""),
+      destination: String(row.destination || ""),
+      departureDate: String(row.departure_date || ""),
+      returnDate: String(row.return_date || ""),
+      excludeMissionId: id,
+    }).map((r) => r.id));
+    const newlySimilar = similar.filter((r) => !alreadyMatched.has(r.id));
+    if (newlySimilar.length > 0) {
       return NextResponse.json(
         {
           code: "similar_mission_exists",
-          error: "Another active mission you filed already matches this destination and dates.",
-          missions: similar,
+          error: "These changes overlap another active mission you filed. Review it under My requests.",
+          missions: newlySimilar,
         },
         { status: 409 }
       );

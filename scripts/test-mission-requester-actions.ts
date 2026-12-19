@@ -17,7 +17,8 @@ assert.match(page, /createdByMe=true/);
 assert.match(page, /data-testid="my-mission-requests"/);
 assert.match(page, /buildStoredMissionStops/);
 assert.match(page, /withdrawMyMission/);
-assert.match(page, /acknowledgeSimilarMission/);
+assert.match(page, /useMissionSubmissionReview/);
+assert.doesNotMatch(page, /acknowledgeSimilarMission/);
 
 const notify = fs.readFileSync(path.join(__dirname, "../src/lib/mission-approval-notify.ts"), "utf8");
 assert.match(notify, /formatMissionRouteSummary/);

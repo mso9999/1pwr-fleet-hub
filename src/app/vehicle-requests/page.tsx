@@ -1,5 +1,7 @@
 "use client";
 
+import { useMissionSubmissionReview } from "@/components/MissionSubmissionReview";
+import type { MissionReviewChoice } from "@/lib/mission-submission-review";
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { RefTag } from "@/components/RefTag";
 import Link from "next/link";
@@ -69,6 +71,7 @@ interface OpenMissionRequestRow {
   purpose: string;
   status: string;
   createdAt: string;
+  updatedAt: string;
   requestedById: string;
   requestedByName: string;
   assignedVehicleCode: string | null;
@@ -327,6 +330,7 @@ interface PlannedMissionRow {
   linked_manifest_ids?: string | null;
   created_by_id?: string;
   transport_mode?: string | null;
+  public_transport_justification?: string | null;
   organization_id?: string;
   pr_links?: MissionPrLink[];
 }
@@ -1086,16 +1090,20 @@ export default function VehicleRequestsPage() {
     void refetchClosedMissions();
   }
 
+  const resubmitReview = useMissionSubmissionReview(editMyMission);
+
   async function resubmitMyMission(missionId: string): Promise<void> {
     const ok = window.confirm(
       "Resubmit this mission for management approval now? Make sure required changes are complete."
     );
     if (!ok) return;
-    const res = await fetch(`/api/missions/${missionId}`, {
+    const headers = await jsonHeadersWithBearer();
+    const res = await resubmitReview.submit((duplicateReview) => fetch(`/api/missions/${missionId}`, {
       method: "PATCH",
-      headers: await jsonHeadersWithBearer(),
-      body: JSON.stringify({ action: "resubmit" }),
-    });
+      headers,
+      body: JSON.stringify({ action: "resubmit", duplicateReview }),
+    }));
+    if (!res) return;
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       window.alert(err.error || "Could not resubmit mission.");
@@ -2073,6 +2081,7 @@ export default function VehicleRequestsPage() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      {resubmitReview.dialog}
       {loadError && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <strong className="font-semibold">Could not load vehicle requests.</strong> {loadError}
@@ -2804,11 +2813,14 @@ function RequestForm({
   const [myMissions, setMyMissions] = useState<PlannedMissionRow[]>([]);
   const [approvedMissions, setApprovedMissions] = useState<PlannedMissionRow[]>([]);
   const [editingMissionDraftId, setEditingMissionDraftId] = useState<string | null>(null);
+  const [editingMissionApproval, setEditingMissionApproval] = useState("draft");
+  const editingSubmittedMission = editingMissionDraftId !== null && editingMissionApproval !== "draft";
   const [missionsLoading, setMissionsLoading] = useState(false);
   const [selectedMissionId, setSelectedMissionId] = useState("");
   const [openRequests, setOpenRequests] = useState<OpenMissionRequestRow[]>([]);
   const [openResolution, setOpenResolution] = useState<"" | "resume" | "supersede" | "separate">("");
   const [resumingRequestId, setResumingRequestId] = useState<string | null>(null);
+  const [replacingRequestId, setReplacingRequestId] = useState<string | null>(null);
   const [separateReason, setSeparateReason] = useState("");
   const vrFormRef = useRef<HTMLFormElement | null>(null);
   const emptyRoutePlan = (): MissionRouteValue => ({
@@ -2923,6 +2935,7 @@ function RequestForm({
     setOpenRequests([]);
     setOpenResolution("");
     setResumingRequestId(null);
+    setReplacingRequestId(null);
     setSeparateReason("");
   }
 
@@ -2947,7 +2960,7 @@ function RequestForm({
     };
   }, [selectedMissionId, organizationId]);
 
-  const replaceableRequests = openRequests.filter((r) => !r.allocated);
+  const replaceableRequests = openRequests.filter((r) => !r.allocated && r.requestedById === userId);
 
   async function resumeOpenRequest(requestId: string): Promise<void> {
     setVrFormError("");
@@ -2997,6 +3010,11 @@ function RequestForm({
 
   function loadMissionDraftIntoForm(m: PlannedMissionRow): void {
     setEditingMissionDraftId(m.id);
+    setEditingMissionApproval(String(m.approval_status || "draft").toLowerCase());
+    const mode = m.transport_mode;
+    setTransportMode(mode === "public_transport" || mode === "third_party" || mode === "personal_vehicle" ? mode : "company_vehicle");
+    setPublicTransportJustification(String(m.public_transport_justification || ""));
+    setAssetsBeingMoved(Boolean(m.assets_being_moved));
     const shape = normalizeTripShape(m.trip_shape);
     const orderedStops = [...(m.stops || [])].sort((a, b) => (a.stop_order || 0) - (b.stop_order || 0));
     const originCode = String(m.departure_location || "HQ").trim() || "HQ";
@@ -3066,13 +3084,25 @@ function RequestForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editMissionRequest, myMissions, sites]);
 
+  const missionReview = useMissionSubmissionReview(async (id) => {
+    const full = await fetch(`/api/missions/${encodeURIComponent(id)}`, { headers: await jsonHeadersWithBearer() });
+    if (!full.ok) {
+      setMissionFormError("The earlier request could not be opened. Check My requests and try again.");
+      return;
+    }
+    loadMissionDraftIntoForm((await full.json()) as PlannedMissionRow);
+    setMissionFormError("");
+    setMissionMessage("Editing the earlier mission. This new request was not submitted.");
+  });
+
   async function submitDraftMissionNow(missionId: string): Promise<void> {
     const headers = await jsonHeadersWithBearer();
-    const res = await fetch(`/api/missions/${missionId}`, {
+    const res = await missionReview.submit((duplicateReview) => fetch(`/api/missions/${missionId}`, {
       method: "PATCH",
       headers,
-      body: JSON.stringify({ action: "submit" }),
-    });
+      body: JSON.stringify({ action: "submit", duplicateReview }),
+    }));
+    if (!res) return;
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       setMissionFormError(err.error || "Could not submit mission draft.");
@@ -3090,7 +3120,8 @@ function RequestForm({
     // Capture before any await — React nulls event.currentTarget after the handler yields.
     const form = e.currentTarget;
     const fd = new FormData(form);
-    const intent = String(fd.get("intent") || "submit").toLowerCase();
+    const button = (e.nativeEvent as SubmitEvent).submitter;
+    const intent = (button instanceof HTMLButtonElement ? button.value : "submit").toLowerCase();
     const saveAsDraft = intent === "savedraft";
     const destination = (routePlan.destination.siteCode || routePlan.destination.label).trim();
     if (!destination) {
@@ -3185,20 +3216,17 @@ function RequestForm({
         ...(!publicTransport ? fuelSubmitFields : {}),
       };
       const headers = await jsonHeadersWithBearer();
-      let res: Response;
-      const editingRow = editingMissionDraftId
-        ? myMissions.find((m) => m.id === editingMissionDraftId)
-        : undefined;
-      const editingApproval = String(editingRow?.approval_status || "draft").toLowerCase();
+      let res: Response | null;
+      const editingApproval = editingMissionApproval;
 
-      async function postNewMission(acknowledgeSimilar: boolean): Promise<Response> {
+      async function postNewMission(duplicateReview?: MissionReviewChoice): Promise<Response> {
         return fetch("/api/missions", {
           method: "POST",
           headers,
           body: JSON.stringify({
             ...payload,
             action: saveAsDraft ? "saveDraft" : "submit",
-            ...(acknowledgeSimilar ? { acknowledgeSimilarMission: true } : {}),
+            duplicateReview,
           }),
         });
       }
@@ -3210,42 +3238,16 @@ function RequestForm({
           body: JSON.stringify(payload),
         });
         if (res.ok && editingApproval === "draft" && !saveAsDraft) {
-          res = await fetch(`/api/missions/${editingMissionDraftId}`, {
+          res = await missionReview.submit((duplicateReview) => fetch(`/api/missions/${editingMissionDraftId}`, {
             method: "PATCH",
             headers,
-            body: JSON.stringify({ action: "submit" }),
-          });
+            body: JSON.stringify({ action: "submit", duplicateReview }),
+          }));
         }
       } else {
-        res = await postNewMission(false);
-        if (res.status === 409) {
-          const dup = (await res.json().catch(() => ({}))) as {
-            code?: string;
-            missions?: PlannedMissionRow[];
-            error?: string;
-          };
-          if (dup.code === "similar_mission_exists" && Array.isArray(dup.missions) && dup.missions.length > 0) {
-            const existing = dup.missions[0];
-            const openExisting = window.confirm(
-              `${dup.error || "Similar mission already on file."}\n\nOpen “${(existing.title || existing.destination).slice(0, 80)}” to edit or withdraw it instead of filing another copy?`
-            );
-            if (openExisting) {
-              const full = await fetch(`/api/missions/${existing.id}`, { headers });
-              if (full.ok) {
-                const row = (await full.json()) as PlannedMissionRow;
-                loadMissionDraftIntoForm(row);
-                setMissionFormError("");
-                setMissionMessage("Loaded your existing mission — update it and save, or withdraw it if it is no longer needed.");
-              }
-              return;
-            }
-            if (!window.confirm("Submit a new mission anyway? (Use only if this is genuinely a separate trip.)")) {
-              return;
-            }
-            res = await postNewMission(true);
-          }
-        }
+        res = saveAsDraft ? await postNewMission() : await missionReview.submit(postNewMission);
       }
+      if (!res) return;
       if (res.ok) {
         const savedPending =
           editingApproval === "pending" || editingApproval === "revision_requested";
@@ -3385,6 +3387,10 @@ function RequestForm({
     }
     if (openResolution === "supersede" || openResolution === "separate") {
       payload.openRequestResolution = openResolution;
+      if (openResolution === "supersede") {
+        payload.replaceRequestId = replacingRequestId;
+        payload.replaceRequestUpdatedAt = openRequests.find((row) => row.id === replacingRequestId)?.updatedAt;
+      }
     }
     if (openResolution === "separate") {
       payload.separateReason = separateReason.trim();
@@ -3411,12 +3417,14 @@ function RequestForm({
     if (res.status === 409 && Array.isArray(err.requests)) {
       setOpenRequests(err.requests);
       setOpenResolution("");
+      setReplacingRequestId(null);
     }
     setVrFormError(err.error || "Failed to submit request.");
   }
 
   return (
     <div className="space-y-6" data-tutorial="tutorial-vr-form">
+      {missionReview.dialog}
       {returnTo && (
         <div className="text-sm">
           <Link
@@ -3672,7 +3680,7 @@ function RequestForm({
               <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{missionFormError}</div>
             )}
             <div className="flex flex-wrap gap-2">
-              <Button
+              {!editingSubmittedMission && <Button
                 type="submit"
                 name="intent"
                 value="saveDraft"
@@ -3682,7 +3690,7 @@ function RequestForm({
                 className="touch-manipulation"
               >
                 {missionSubmitting ? "Saving…" : editingMissionDraftId ? "Update draft" : "Save draft"}
-              </Button>
+              </Button>}
               <Button
                 type="submit"
                 name="intent"
@@ -3691,7 +3699,7 @@ function RequestForm({
                 size="lg"
                 className="touch-manipulation"
               >
-                {missionSubmitting ? "Submitting…" : editingMissionDraftId ? "Submit draft for approval" : "Submit mission for approval"}
+                {missionSubmitting ? "Saving…" : editingSubmittedMission ? "Save changes to this mission" : editingMissionDraftId ? "Submit draft for approval" : "Submit mission for approval"}
               </Button>
             </div>
           </form>
@@ -3808,12 +3816,13 @@ function RequestForm({
                       <li key={r.id} className="rounded-md border border-amber-200 bg-white px-3 py-2">
                         <div className="text-zinc-900">{r.purpose || "(no purpose)"}</div>
                         <div className="text-xs text-zinc-600">
-                          {r.requestedByName || "Unknown"} · {formatOpenRequestTime(r.createdAt)} ·{" "}
+                          {r.id.slice(0, 8)} · {r.requestedByName || "Unknown"} · {formatOpenRequestTime(r.createdAt)} ·{" "}
                           {r.allocated
                             ? `Vehicle allocated${r.assignedVehicleCode ? `: ${r.assignedVehicleCode}` : ""}`
                             : "Waiting for a vehicle"}
                         </div>
                         {!r.allocated && r.requestedById === userId && (
+                          <div className="flex flex-wrap gap-2">
                           <Button
                             type="button"
                             size="sm"
@@ -3823,26 +3832,23 @@ function RequestForm({
                           >
                             {resumingRequestId === r.id ? "Editing this request" : "Resume and fix this request"}
                           </Button>
+                          <Button
+                            type="button" size="sm" className="mt-2"
+                            variant={openResolution === "supersede" && replacingRequestId === r.id ? "default" : "outline"}
+                            onClick={() => {
+                              setOpenResolution("supersede");
+                              setReplacingRequestId(r.id);
+                              setResumingRequestId(null);
+                            }}
+                          >
+                            {openResolution === "supersede" && replacingRequestId === r.id ? "Replacing this request" : "Cancel this one and submit the new request"}
+                          </Button>
+                          </div>
                         )}
                       </li>
                     ))}
                   </ul>
                   <div className="flex flex-wrap gap-2">
-                    {replaceableRequests.length > 0 && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={openResolution === "supersede" ? "default" : "outline"}
-                        onClick={() => {
-                          setOpenResolution("supersede");
-                          setResumingRequestId(null);
-                        }}
-                      >
-                        {replaceableRequests.length === 1
-                          ? "Cancel it and submit this instead"
-                          : `Cancel those ${replaceableRequests.length} and submit this instead`}
-                      </Button>
-                    )}
                     <Button
                       type="button"
                       size="sm"
@@ -3857,10 +3863,10 @@ function RequestForm({
                   </div>
                   {replaceableRequests.length === 0 && (
                     <p className="text-xs text-amber-900">
-                      Fleet has already put a vehicle on this request, so it cannot be replaced by starting over. Ask fleet if it needs to change.
+                      No earlier request can be replaced here. Only your own unallocated request is eligible; ask Fleet if another request needs to change.
                     </p>
                   )}
-                  {replaceableRequests.some((r) => r.requestedById !== userId) && (
+                  {openRequests.some((r) => r.requestedById !== userId) && (
                     <p className="text-xs text-amber-900">
                       A request filed by someone else can only be changed by them or by fleet.
                     </p>

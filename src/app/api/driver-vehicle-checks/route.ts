@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { resolveDepartingCheckAnchor } from "@/lib/eligible-for-departure";
+import { validateOfficeToolkit } from "@/lib/office-toolkit";
 import { v4 as uuidv4 } from "uuid";
 
 const STATUS_CHECK_FIELDS = [
@@ -155,7 +157,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       db.exec("CREATE INDEX IF NOT EXISTS idx_dvc_mission ON driver_vehicle_checks(mission_id)");
     }
 
-    const direction = String(body.direction || "departing").toLowerCase();
+    const direction = String(body.direction || "departing").trim().toLowerCase();
+    if (direction !== "departing" && direction !== "returning") {
+      return NextResponse.json({ error: "Invalid check direction" }, { status: 400 });
+    }
+    const toolkit = validateOfficeToolkit(direction, body.officeCoverage, body.officeToolkitChecks);
+    if (!toolkit.ok) {
+      return NextResponse.json({ error: toolkit.error, reason: "office_toolkit" }, { status: 400 });
+    }
     const organizationIdEarly = String(body.organizationId || "1pwr_lesotho");
     let departingTripId: string | null = null;
     let departingMissionId: string | null = null;
@@ -216,7 +225,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     // Transmission derate (EHS): an automatic-only driver may not depart in a
     // manual or unrecorded-transmission vehicle. Returning checks are exempt —
     // the vehicle is already out; the driver brings it back.
-    if (driverId && String(body.direction || "departing") === "departing") {
+    if (driverId && direction === "departing") {
+      const provisionalBlock = issuedProvisionalDriverBlock(db, organizationId, driverId,
+        { vehicleId: String(body.vehicleId || "") });
+      if (provisionalBlock) return NextResponse.json({ error: provisionalBlock, reason: "provisional_driver" }, { status: 409 });
       const tg = evaluateTransmissionGate(db, {
         organizationId,
         operatorId: driverId,
@@ -232,7 +244,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       "mileage_km", "check_date", "route_from", "route_to", "direction",
       ...STATUS_CHECK_FIELDS,
       "failure_descriptions", "remarks", "travel_phone_number",
-      ...EQUIP_FIELDS,
+      ...EQUIP_FIELDS, "office_toolkit_status",
       "has_exceptions", "exception_items", "exception_approved",
       "approved_by", "approved_at", "approval_method",
       "overall_pass", "passenger_manifest", "created_at", "updated_at",
@@ -252,12 +264,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       body.checkDate || today,
       body.routeFrom || "",
       body.routeTo || "",
-      body.direction || "departing",
+      direction,
       ...STATUS_CHECK_FIELDS.map((f) => statusValues[f]),
       JSON.stringify(failureDescriptions),
       body.remarks || "",
       typeof body.travelPhoneNumber === "string" ? body.travelPhoneNumber.trim() : "",
       ...EQUIP_FIELDS.map((f) => equipValues[f]),
+      toolkit.status,
       hasExceptions ? 1 : 0,
       JSON.stringify(exceptionItems),
       body.exceptionApproved ? 1 : 0,
@@ -328,7 +341,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         tripId: direction === "departing" ? departingTripId : (body.tripId || null),
         missionId: departingMissionId,
         overallPass,
-        direction: body.direction || "departing",
+        direction,
+        officeToolkitStatus: toolkit.status,
         checkDate: body.checkDate || today,
       },
     });

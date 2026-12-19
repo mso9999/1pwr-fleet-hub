@@ -38,10 +38,13 @@ export function stampFmAppQuizPass(
       `UPDATE ehs_approved_drivers
        SET fm_app_quiz_passed_at = ?,
            fm_app_quiz_score = ?,
-           fm_app_quiz_version = ?
+           fm_app_quiz_version = ?,
+           provisional_completed_at = CASE
+             WHEN provisional_issued_at IS NOT NULL AND attested_at IS NOT NULL AND attested_at >= updated_at
+             THEN COALESCE(provisional_completed_at, ?) ELSE provisional_completed_at END
        WHERE lower(trim(email)) = ?`
     )
-    .run(passedAt, input.score, version, email);
+    .run(passedAt, input.score, version, passedAt, email);
 
   return { operatorsUpdated: Number(result.changes || 0) };
 }
