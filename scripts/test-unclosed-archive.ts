@@ -14,6 +14,7 @@ import {
   DEFAULT_UNCLOSED_CONFIG,
   decideUnclosed,
   describeUnclosed,
+  earliestArchiveDay,
   loadUnclosedConfig,
   unclosedArchiveEnabled,
   unclosedWhatsappEnabled,
@@ -28,6 +29,9 @@ delete process.env.FM_SMTP_HOST;
 delete process.env.FM_SMTP_USER;
 delete process.env.FM_SMTP_PASSWORD;
 delete process.env.FM_UNCLOSED_ARCHIVE_ENABLED;
+delete process.env.FM_UNCLOSED_WA_ENABLED;
+delete process.env.WA_BRIDGE_URL;
+delete process.env.WA_BRIDGE_SECRET;
 
 const at = (iso: string): Date => new Date(iso);
 const cfg = DEFAULT_UNCLOSED_CONFIG;
@@ -158,7 +162,7 @@ async function main(): Promise<void> {
   const { getDb } = await import("../src/lib/db");
   const { ensureUnclosedSchema } = await import("../src/lib/unclosed-schema");
   const { runUnclosedArchive } = await import("../src/lib/unclosed-archive-job");
-  const { restoreUnclosed } = await import("../src/lib/unclosed-actions");
+  const { archiveUnclosed, restoreUnclosed } = await import("../src/lib/unclosed-actions");
   const { loadUnclosedCandidates } = await import("../src/lib/unclosed-candidates");
   const db = getDb();
 
