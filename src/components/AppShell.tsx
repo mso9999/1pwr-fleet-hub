@@ -247,7 +247,13 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
         )}
       >
         <div className={cn("flex h-12 shrink-0 items-center gap-2.5 border-b border-white/10", rail ? "justify-center px-2" : "px-3")}>
-          <Image src="/logo.png" alt="1PWR" width={28} height={28} className="rounded-md" />
+          <span className={cn("flex h-7 shrink-0 items-center justify-center rounded-md bg-white", rail ? "w-7" : "px-1.5")}>
+            {rail ? (
+              <Image src="/brand/1pwr-mark.svg" alt="1PWR" width={15} height={20} unoptimized />
+            ) : (
+              <Image src="/brand/1pwr-logo.svg" alt="1PWR" width={68} height={18} unoptimized />
+            )}
+          </span>
           {!rail && (
             <div className="min-w-0">
               <div className="truncate text-[13px] font-semibold leading-[18px] text-white">{t("brand.title")}</div>
