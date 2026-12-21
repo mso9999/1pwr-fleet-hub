@@ -250,7 +250,9 @@ export function AppShell({ children }: { children: React.ReactNode }): React.Rea
         )}
       >
         <div className="flex h-16 items-center gap-3 border-b border-slate-700 px-5">
-          <Image src="/logo.png" alt="1PWR" width={36} height={36} className="rounded-lg" />
+          <span className="flex h-9 shrink-0 items-center rounded-lg bg-white px-2">
+            <Image src="/brand/1pwr-logo.svg" alt="1PWR" width={76} height={20} unoptimized />
+          </span>
           <div>
             <div className="font-semibold text-white text-sm">{t("brand.title")}</div>
             <div className="text-xs text-slate-400">{t("brand.subtitle")}</div>

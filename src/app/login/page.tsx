@@ -58,7 +58,7 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="bg-white rounded-2xl shadow-lg p-8">
           <div className="text-center mb-8">
-            <Image src="/logo.png" alt="1PWR" width={80} height={80} className="mx-auto mb-3" />
+            <Image src="/brand/1pwr-logo.svg" alt="1PWR" width={180} height={48} className="mx-auto mb-3" unoptimized priority />
             <h1 className="text-3xl font-bold text-slate-900">1PWR</h1>
             <p className="text-slate-500 mt-1">{t("login.signInContinue")}</p>
           </div>
