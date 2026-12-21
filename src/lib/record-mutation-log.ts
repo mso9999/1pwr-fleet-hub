@@ -33,7 +33,13 @@ export type MutationAction =
   | "allocation_cancel"
   | "stale_wo_nudge"
   | "backdate_departure"
-  | "secondment_return";
+  | "secondment_return"
+  | "unclosed_reminder"
+  | "unclosed_archive"
+  | "unclosed_restore"
+  | "unclosed_archive_request_cancel"
+  | "unclosed_restore_request_reopen"
+  | "trip_cancel";
 
 export type MutationEntityType =
   | "fleet_mechanic"

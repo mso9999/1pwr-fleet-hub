@@ -17,6 +17,7 @@ export type RowStatusKey =
   | "deferred"
   | "capacityCancelled"
   | "checkoutHold"
+  | "archivedUnclosed"
   | "rejected"
   | "withdrawn"
   | "requested"
@@ -47,6 +48,7 @@ export function missionStatusKey(m: RowStatusMission, todayYmd: string): RowStat
   if (life === "deferred") return "deferred";
   if (life === "capacity_cancelled") return "capacityCancelled";
   if (life === "checkout_hold") return "checkoutHold";
+  if (life === "archived_unclosed") return "archivedUnclosed";
   if (life === "withdrawn") return "withdrawn";
   const approval = lc(m.approval_status || "pending");
   if (approval === "rejected") return "rejected";

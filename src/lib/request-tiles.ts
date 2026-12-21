@@ -10,6 +10,7 @@ import { sortMissionsNewestFirst } from "@/lib/mission-submitted-time";
 export type RequestTileKey =
   | "pending_approval"
   | "my_requests"
+  | "needs_close_out"
   | "awaiting_trip"
   | "awaiting_vehicle"
   | "active"
@@ -22,6 +23,7 @@ export type RequestTileKey =
 export const MISSION_TILE_ORDER: readonly RequestTileKey[] = [
   "pending_approval",
   "my_requests",
+  "needs_close_out",
   "awaiting_trip",
   "awaiting_vehicle",
   "active",
@@ -37,6 +39,8 @@ export type TileMission = {
   assigned_vehicle_id?: string | null;
   assigned_vehicle_code?: string | null;
   created_at?: string | null;
+  /** Set by GET /api/missions when the trip (or the mission, with no trip) is past its planned end and not closed out. */
+  unclosed_kind?: "trip" | "mission" | null;
 };
 
 const lc = (v: unknown): string => String(v ?? "").trim().toLowerCase();
@@ -68,8 +72,9 @@ export function needsVehicleAllocation(m: TileMission): boolean {
 /** Where an *approved* mission belongs. */
 export function classifyApprovedMission(
   m: TileMission
-): "awaiting_trip" | "awaiting_vehicle" | "active" | "expired" {
+): "needs_close_out" | "awaiting_trip" | "awaiting_vehicle" | "active" | "expired" {
   if (!isLifecycleActive(m)) return "expired";
+  if (m.unclosed_kind) return "needs_close_out";
   if (!String(m.trip_id || "").trim()) return "awaiting_trip";
   if (needsVehicleAllocation(m)) return "awaiting_vehicle";
   return "active";
@@ -121,6 +126,7 @@ export function buildMissionTileGroups<T extends TileMission>(input: {
         )
       )
     ),
+    needs_close_out: sortNeedsCloseOut(byClass("needs_close_out")),
     awaiting_trip: byClass("awaiting_trip"),
     awaiting_vehicle: byClass("awaiting_vehicle"),
     active: byClass("active"),
@@ -131,11 +137,18 @@ export function buildMissionTileGroups<T extends TileMission>(input: {
   };
 }
 
+/** Most overdue first. */
+function sortNeedsCloseOut<T extends TileMission>(rows: T[]): T[] {
+  const days = (m: T): number => Number((m as { unclosed_days_overdue?: number }).unclosed_days_overdue) || 0;
+  return [...rows].sort((a, b) => days(b) - days(a));
+}
+
 /** Badge number on a tile: items that still need someone to act. */
 export function tilePendingCount<T extends TileMission>(key: RequestTileKey, rows: readonly T[]): number {
   switch (key) {
     case "pending_approval":
     case "awaiting_vehicle":
+    case "needs_close_out":
       return rows.length;
     case "my_requests":
       return rows.filter(isAwaitingDecision).length;

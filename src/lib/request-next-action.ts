@@ -21,13 +21,21 @@ export type NextActionKind =
   | "allocate_vehicle"
   | "start_trip"
   | "check_in"
+  | "cancel_trip"
   | "resolve_capacity"
   | "reactivate"
   | "review_request"
   | "assign_vehicle"
   | "none";
 
-export type NextActionModal = "approval" | "resubmit" | "allocate" | "capacity" | "reactivate" | "request_detail";
+export type NextActionModal =
+  | "approval"
+  | "resubmit"
+  | "allocate"
+  | "capacity"
+  | "reactivate"
+  | "request_detail"
+  | "cancel_trip";
 
 export type WaitingRole = "approver" | "requestor" | "fleetLead" | "driver" | "management";
 
@@ -35,6 +43,8 @@ export type NextActionPerms = {
   canApprove?: boolean;
   canAllocateVehicle?: boolean;
   canArbitrateCapacity?: boolean;
+  /** Fleet management for the org (same flag as `canFullEdit` from /api/me/mission-request-can-approve). */
+  canFleetManage?: boolean;
 };
 
 export type NextActionUser = { id: string; role?: string | null; email?: string | null; name?: string | null } | null | undefined;
@@ -51,6 +61,10 @@ export type NextActionItem = MissionNextOwnerInput & {
   designated_driver_register_ids?: string[] | null;
   viewer_hr_employee_ids?: string[] | null;
   viewer_driver_register_ids?: string[] | null;
+  /** Set by GET /api/missions for a trip/mission past its planned end that is not closed out. */
+  unclosed_kind?: "trip" | "mission" | null;
+  /** Server verdict: the signed-in user may cancel this never-departed trip ("did not travel"). */
+  unclosed_can_cancel?: boolean | null;
 };
 
 export type NextAction = {
@@ -172,6 +186,18 @@ export function nextActionFor(
         "fleetLead"
       );
 
+    case "needs_close_out": {
+      if (item.unclosed_kind === "mission") {
+        // Approved mission whose trip was never created: same step as the "awaiting trip" tile.
+        return gated(
+          { kind: "create_trip", labelKey: "requestNext.action.createTrip", href: `/trips?mission=${encodeURIComponent(item.id)}` },
+          canCreateTrip(item, user),
+          "requestor"
+        );
+      }
+      return nextActionFor(item, "active", user, perms, todayYmd);
+    }
+
     case "active": {
       if (owner.kind === "in_progress") {
         return gated(
@@ -215,6 +241,14 @@ export function nextActionFor(
       return gated({ kind: "resolve_capacity", labelKey: null, modal: "capacity" }, !!perms.canArbitrateCapacity, "management");
 
     case "expired":
+      if (life === "archived_unclosed") {
+        // Auto-archived because never closed out: fleet management (or capacity arbitrators) reactivate it.
+        return gated(
+          { kind: "reactivate", labelKey: "requestNext.action.reactivate", modal: "reactivate" },
+          !!perms.canFleetManage || !!perms.canArbitrateCapacity,
+          "management"
+        );
+      }
       if (life === "deferred" || life === "capacity_cancelled") {
         return gated(
           { kind: "reactivate", labelKey: "requestNext.action.reactivate", modal: "reactivate" },
@@ -229,6 +263,21 @@ export function nextActionFor(
     default:
       return NONE;
   }
+}
+
+/**
+ * Second button on a Needs close-out row: "Cancel trip (did not travel)", only for a trip that never departed.
+ * `allowed` is the server's verdict (`unclosed_can_cancel`, same gate as POST /api/trips/{id}/cancel).
+ */
+export function cancelTripAction(item: NextActionItem): NextAction {
+  const neverDeparted = item.unclosed_kind === "trip" && !String(item.trip_departed_at || "").trim();
+  if (!neverDeparted) return NONE;
+  return {
+    kind: "cancel_trip",
+    labelKey: "requestNext.action.cancelTrip",
+    modal: "cancel_trip",
+    allowed: !!item.unclosed_can_cancel,
+  };
 }
 
 export type LogisticsRequestItem = {

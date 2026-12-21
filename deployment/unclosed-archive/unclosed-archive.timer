@@ -1,0 +1,11 @@
+# INSTALL DISABLED. Do not copy to /etc/systemd/system or `systemctl enable` without Matt's OK.
+[Unit]
+Description=Daily Fleet Hub unclosed trips/missions pass (08:45 SAST)
+
+[Timer]
+OnCalendar=*-*-* 06:45:00 UTC
+Persistent=false
+Unit=unclosed-archive.service
+
+[Install]
+WantedBy=timers.target
