@@ -1,0 +1,62 @@
+/* Copied unchanged from 1PWR Nexus packages/nexus-tokens/tokens.css (nexus-portal 7f4553f).
+ * Do not edit values here: change Nexus first, then copy again. */
+/* 1PWR Nexus design tokens (blueprint: office-infra docs/nexus-overhaul/02-blueprint.md § Shared design tokens).
+ * Plain CSS custom properties so Vite, Next, CRA, Blade and PHP apps can all consume the same file. */
+:root {
+  /* Typography */
+  --nx-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --nx-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --nx-text-xs: 12px;   --nx-leading-xs: 16px;   /* metadata */
+  --nx-text-sm: 13px;   --nx-leading-sm: 18px;   /* body, table cells */
+  --nx-text-md: 14px;   --nx-leading-md: 20px;   /* section label */
+  --nx-text-lg: 20px;   --nx-leading-lg: 28px;   /* page heading */
+
+  /* Spacing (4px grid) */
+  --nx-space-1: 4px; --nx-space-2: 8px; --nx-space-3: 12px; --nx-space-4: 16px;
+  --nx-space-5: 20px; --nx-space-6: 24px; --nx-space-8: 32px;
+
+  /* Surfaces and text */
+  --nx-canvas: #F4F6F8;
+  --nx-surface: #FFFFFF;
+  --nx-surface-subtle: #F8FAFC;
+  --nx-text: #17212F;
+  --nx-text-muted: #526174;
+  --nx-border: #CBD5E1;
+  --nx-border-subtle: #E2E8F0;
+
+  /* Brand and interaction */
+  --nx-accent: #075E54;
+  --nx-accent-hover: #064B43;
+  --nx-accent-soft: #E8F3F0;
+  --nx-link: #175CD3;
+  --nx-focus: #175CD3;
+
+  /* Semantic status: always paired with a word or icon */
+  --nx-success: #166534; --nx-success-bg: #F0FDF4;
+  --nx-warning: #92400E; --nx-warning-bg: #FFFBEB;
+  --nx-danger: #B42318;  --nx-danger-bg: #FEF3F2;
+  --nx-info: #175CD3;    --nx-info-bg: #EFF8FF;
+
+  /* Shape, density, layout */
+  --nx-radius-control: 4px;
+  --nx-radius-panel: 6px;
+  --nx-control-h: 32px;
+  --nx-row-h: 32px;
+  --nx-header-h: 48px;
+  --nx-sidebar-w: 224px;
+  --nx-sidebar-w-collapsed: 56px;
+
+  /* Layers */
+  --nx-z-sticky: 10; --nx-z-header: 20; --nx-z-drawer: 40; --nx-z-dialog: 50; --nx-z-toast: 60;
+  --nx-motion: 140ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --nx-motion: 0ms; }
+}
+
+
+:root[data-nexus-density="comfortable"] { --nx-control-h: 40px; --nx-row-h: 40px; }
+@media (pointer: coarse) {
+  :root, :root[data-nexus-density="comfortable"] { --nx-control-h: 44px; --nx-row-h: 44px; }
+}

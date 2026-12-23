@@ -9,6 +9,7 @@ import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { AIAssistantWidget } from "@/components/AIAssistantWidget";
 import { LocaleProvider, useLocaleContext } from "@/i18n/locale-context";
 import { LocaleHtmlLang } from "@/components/LocaleHtmlLang";
+import { nexusSignInUrl } from "@/lib/safe-return";
 import { auth } from "@/lib/firebase";
 import { installFleetApiBearer } from "@/lib/fetch-bearer";
 
@@ -49,9 +50,9 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       if (params.get("fallback") === "1") {
         window.location.href = "/login?fallback=1";
       } else {
+        // Keep the page the user asked for (path, query, hash) through sign-in.
         window.location.replace(
-          "https://nexus.1pwrafrica.com/sso/authorize?tool=fm&redirect_uri=" +
-            encodeURIComponent("https://fm.1pwrafrica.com/sso")
+          nexusSignInUrl(window.location.pathname + window.location.search + window.location.hash)
         );
       }
     }

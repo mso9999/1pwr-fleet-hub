@@ -34,27 +34,15 @@ export interface VerifyFleetUserResult {
   reason?: AuthFailure;
 }
 
-/**
- * Verify a Fleet Hub request's bearer token and resolve it to a local users row.
- *
- * Token verification is performed WITHOUT requiring a service-account JSON on disk:
- * Firebase ID tokens are standard RS256 JWTs signed by Google and we verify them
- * against Google's published public keys in {@link verifyFirebaseIdToken}. If a
- * service-account file is present we prefer firebase-admin (it handles key rotation
- * and caching) but fall back to the stand-alone verifier so the auth path can never
- * silently fall back to "auth_unconfigured" just because PM2's env var went missing.
- *
- * Auto-provision: if the token verifies but no `users` row exists for that Firebase UID
- * (or email), we insert a minimal read-level row. This stops new sign-ins from being
- * stuck at "Unauthorized" when the client-side /api/users/sync POST silently failed —
- * anyone Firebase trusts can at least read.
- */
-export async function verifyFleetUser(request: Request): Promise<VerifyFleetUserResult> {
+type DecodedFleetToken = { uid: string; email?: string; name?: string; email_verified?: boolean };
+
+/** Verify the bearer token and Nexus fm access flag only. No database access. */
+async function decodeFleetBearer(request: Request): Promise<{ decoded: DecodedFleetToken | null; reason?: AuthFailure }> {
   const authHeader = request.headers.get("authorization");
-  if (!authHeader?.startsWith("Bearer ")) return { user: null, reason: "no_bearer" };
+  if (!authHeader?.startsWith("Bearer ")) return { decoded: null, reason: "no_bearer" };
   const idToken = authHeader.slice(7);
 
-  let decoded: { uid: string; email?: string; name?: string; email_verified?: boolean } | null = null;
+  let decoded: DecodedFleetToken | null = null;
 
   // 1. Prefer firebase-admin when the service-account file is configured. It caches
   //    keys across requests and handles revocation via verifyIdToken(token, true).
@@ -86,7 +74,7 @@ export async function verifyFleetUser(request: Request): Promise<VerifyFleetUser
     }
   }
 
-  if (!decoded) return { user: null, reason: "bad_token" };
+  if (!decoded) return { decoded: null, reason: "bad_token" };
 
   // Enforce Nexus systemAccess.fm.enabled for SSO-routed sessions.
   // When a user signs in via Nexus SSO, the custom token includes
@@ -95,9 +83,49 @@ export async function verifyFleetUser(request: Request): Promise<VerifyFleetUser
   if (decodedRecord.nexus_sso === true) {
     const fmAccess = decodedRecord.systemAccess as Record<string, unknown> | undefined;
     if (fmAccess && fmAccess.enabled === false) {
-      return { user: null, reason: "fm_access_disabled" };
+      return { decoded: null, reason: "fm_access_disabled" };
     }
   }
+  return { decoded };
+}
+
+/**
+ * Read-only resolver for cross-app feeds (e.g. GET /api/nexus/v1/work-items).
+ * Same token checks as {@link verifyFleetUser} but never auto-provisions or links
+ * a users row: an unknown or inactive caller simply has no Fleet identity.
+ */
+export async function verifyFleetReadUser(request: Request): Promise<VerifyFleetUserResult> {
+  const { decoded, reason } = await decodeFleetBearer(request);
+  if (!decoded) return { user: null, reason };
+  const row = getDb()
+    .prepare(
+      "SELECT id, email, role, name, IFNULL(department, '') AS department, IFNULL(organization_id, '1pwr_lesotho') AS organizationId, is_active FROM users WHERE firebase_uid = ?"
+    )
+    .get(decoded.uid) as (VerifiedFleetUser & { is_active: number }) | undefined;
+  if (!row) return { user: null, reason: "bad_token" };
+  if (!row.is_active) return { user: null, reason: "deactivated" };
+  const { is_active: _ia, ...user } = row;
+  return { user };
+}
+
+/**
+ * Verify a Fleet Hub request's bearer token and resolve it to a local users row.
+ *
+ * Token verification is performed WITHOUT requiring a service-account JSON on disk:
+ * Firebase ID tokens are standard RS256 JWTs signed by Google and we verify them
+ * against Google's published public keys in {@link verifyFirebaseIdToken}. If a
+ * service-account file is present we prefer firebase-admin (it handles key rotation
+ * and caching) but fall back to the stand-alone verifier so the auth path can never
+ * silently fall back to "auth_unconfigured" just because PM2's env var went missing.
+ *
+ * Auto-provision: if the token verifies but no `users` row exists for that Firebase UID
+ * (or email), we insert a minimal read-level row. This stops new sign-ins from being
+ * stuck at "Unauthorized" when the client-side /api/users/sync POST silently failed —
+ * anyone Firebase trusts can at least read.
+ */
+export async function verifyFleetUser(request: Request): Promise<VerifyFleetUserResult> {
+  const { decoded, reason } = await decodeFleetBearer(request);
+  if (!decoded) return { user: null, reason };
 
   const db = getDb();
   const rowForUid = db

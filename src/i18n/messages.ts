@@ -54,6 +54,23 @@ const en = {
     signedInAs: "Signed in as",
     signOut: "Sign out",
   },
+  navGroups: {
+    dispatch: "Dispatch",
+    readiness: "Readiness",
+    maintenance: "Maintenance",
+    costs: "Costs & reporting",
+    help: "Help",
+    administration: "Administration",
+  },
+  shell: {
+    collapse: "Collapse",
+    expandSidebar: "Expand sidebar",
+    collapseSidebar: "Collapse sidebar",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
+    mainNavigation: "Main navigation",
+    backToNexus: "1PWR Nexus",
+  },
   common: {
     loading: "Loading...",
     loadingDashboard: "Loading dashboard…",
@@ -408,6 +425,23 @@ const fr: MessageTree = {
   auth: {
     signedInAs: "Connecté en tant que",
     signOut: "Déconnexion",
+  },
+  navGroups: {
+    dispatch: "Affectation",
+    readiness: "Disponibilité",
+    maintenance: "Maintenance",
+    costs: "Coûts et rapports",
+    help: "Aide",
+    administration: "Administration",
+  },
+  shell: {
+    collapse: "Réduire",
+    expandSidebar: "Déplier le menu",
+    collapseSidebar: "Réduire le menu",
+    openMenu: "Ouvrir le menu",
+    closeMenu: "Fermer le menu",
+    mainNavigation: "Navigation principale",
+    backToNexus: "1PWR Nexus",
   },
   common: {
     loading: "Chargement...",

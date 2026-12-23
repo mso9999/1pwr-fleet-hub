@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../styles/nexus-tokens.css";
 
 :root {
   --background: #f8fafc;
@@ -18,6 +19,13 @@
   --color-primary-light: var(--primary-light);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --color-nx-canvas: var(--nx-canvas);
+  --color-nx-surface: var(--nx-surface);
+  --color-nx-text: var(--nx-text);
+  --color-nx-muted: var(--nx-text-muted);
+  --color-nx-line: var(--nx-border-subtle);
+  --color-nx-accent: var(--nx-accent);
+  --color-nx-focus: var(--nx-focus);
 }
 
 body {

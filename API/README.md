@@ -18,6 +18,7 @@ This directory is the single entry point for **all API surfaces** the Fleet Hub 
 | **Missions integration (HR per-diem)** | `X-Fleet-Integration-Key` | `GET /api/integrations/v1/missions`, `GET /api/integrations/v1/missions/[id]` | [`INTEGRATIONS.md`](./INTEGRATIONS.md) |
 | **EHS written off-road pass** | `X-Fleet-Integration-Key` | `POST /api/integrations/v1/ehs-operators/written-offroad` | [`INTEGRATIONS.md`](./INTEGRATIONS.md#ehs-written-off-road) |
 | **PR → FM site ingest** (realtime fanout from PR hub) | `X-API-Key: SITE_SYNC_FANOUT_API_KEY` or Firebase bearer | `POST /api/sync/site-ingest` | [`SITE_SYNC_INGEST.md`](./SITE_SYNC_INGEST.md) |
+| **Nexus My Work feed** (read-only mission obligations for the Nexus dashboard) | Firebase bearer (existing active Fleet user; no auto-provision) | `GET /api/nexus/v1/work-items` | [`NEXUS_WORK_ITEMS.md`](./NEXUS_WORK_ITEMS.md) |
 | **Trip departure** (records canonical field-deployment start) | Firebase bearer (Fleet user) | `POST /api/trips/[id]/depart` | [`TRIP_DEPARTURE.md`](./TRIP_DEPARTURE.md) |
 | **Trip check-in** (driver or fleet management) | Firebase bearer | `PATCH /api/trips/[id]/checkin` | [`TRIP_CHECKIN.md`](./TRIP_CHECKIN.md) |
 | **Draft cleanup** (scheduled purge of stale mission/trip drafts) | `X-API-Key: DRAFT_CLEANUP_SECRET` or admin/superadmin | `POST /api/sync/cleanup-drafts` | inline in repo [`README.md`](../README.md#missiontrip-drafts) |
