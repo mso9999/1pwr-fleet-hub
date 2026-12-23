@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { v4 as uuidv4 } from "uuid";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
+import { canViewPrivateDraft } from "@/lib/fleet-roles";
 import { canApproveMissionRequests } from "@/lib/vehicle-check-approvers";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 
@@ -135,9 +136,22 @@ export async function POST(
 
 /** GET /api/missions/[id]/transport-mode-change — list change requests for a mission. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<NextResponse> {
+  const user = await getVerifiedFleetUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id: rawMissionId } = await params;
-  const missionId = resolveIdParam(getDb(), "M", rawMissionId);
   const db = getDb();
+  const missionId = resolveIdParam(db, "M", rawMissionId);
+  const missionRow = db
+    .prepare("SELECT approval_status, created_by_id FROM missions WHERE id = ?")
+    .get(missionId) as { approval_status?: string; created_by_id?: string } | undefined;
+  if (missionRow && String(missionRow.approval_status || "").toLowerCase() === "draft") {
+    const canView = canViewPrivateDraft({
+      role: user.role,
+      department: user.department,
+      isCreator: String(missionRow.created_by_id || "") === user.id,
+    });
+    if (!canView) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const rows = db
     .prepare("SELECT * FROM transport_mode_change_requests WHERE mission_id = ? ORDER BY datetime(created_at) DESC")
     .all(missionId);

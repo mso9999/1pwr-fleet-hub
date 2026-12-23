@@ -63,6 +63,27 @@ export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
     }],
   },
   {
+    slug: "b-permit-on-trip-checklist",
+    title: "B permit on the trip checklist",
+    summary: "Each vehicle's Lesotho B permit is now recorded, shown on the departing checklist, and checked before departure.",
+    pages: [
+      {
+        title: "What changed",
+        bodyMd: [
+          "- **Vehicle page:** record the **B permit number** and **valid until** date from the paper permit (Edit vehicle).",
+          "- **Departing checklist:** a *Vehicle documents* panel shows the B permit and registration disc for the selected vehicle. Red means expired: **do not depart**.",
+          "- **Departure:** a vehicle whose B permit has expired cannot start a trip (no override). If the permit runs out before the return date, a manager or PR approver must override with a reason.",
+          "- **Dashboard:** alerts at 60 days, 30 days and on expiry.",
+          "",
+          "Until a vehicle's permit is recorded, the checklist shows **NOT ON FILE**. Please check the paper permit and record it.",
+        ].join("\n"),
+      },
+    ],
+    category: "feature",
+    audience: "all",
+    effectiveAt: "2026-12-18",
+  },
+  {
     slug: "fleet-triage-sign-in",
     title: "Start with the Fleet recovery queue",
     summary: "Fleet leads see their country’s down vehicles and next steps when opening the dashboard after signing in.",

@@ -60,7 +60,7 @@ Concise business rules implemented in Fleet Hub for planning missions, optional 
 |----------|------|
 | `POST /api/missions` | Authenticated user |
 | `PATCH /api/missions/[id]` | Approvers (`approve` / `reject`); management arbitration (`defer` / `cancel_capacity` / `reactivate`); field updates per permissions |
-| `GET /api/missions` | Query `approvalStatus`, `status`; includes `assigned_vehicle_code` via join |
+| `GET /api/missions` | Signed-in Fleet user (401 otherwise). Query `org`, `approvalStatus`, `status`; includes `assigned_vehicle_code` via join. Does not purge drafts (nightly `POST /api/sync/cleanup-drafts` does). `GET /api/missions/[id]` and `GET /api/missions/[id]/transport-mode-change` also require sign-in. |
 | `POST /api/missions/[id]/reserve-vehicle` | Fleet lead / superadmin; overlap + status rules |
 | `GET /api/missions/[id]/reserve-candidates` | Fleet lead / superadmin |
 | `GET /api/missions/arbitration-queue` | Management arbitration cohort only |
@@ -89,3 +89,14 @@ Three sources are merged to surface field deployments to HR (newest first):
 Each deployment record carries `source`, `mission_id` (for straggler / public-transport), and `notes` (for straggler) so HR can distinguish them.
 
 The driver is matched through the checklist's `driver_hr_employee_id` snapshot, with the EHS operator register retained as a historical fallback for older checks. The driver must not be added again as a passenger. HR treats the departure timestamp as the canonical start of its six-week timecard policy window; Fleet check-in records the end of the physical trip and does not shorten that policy window.
+
+## Vehicle documents at departure (registration disc, B permit)
+
+| Document | Stored on `vehicles` | Readiness gate (`src/lib/trip-readiness.ts`) | Override at `POST /api/trips/[id]/depart` |
+|---|---|---|---|
+| Registration disc | `registration_disc_expiry_date` | `registration_disc`: blocked when the mission window ends after expiry | Manager / PR approver with reason |
+| Lesotho B permit | `b_permit_number`, `b_permit_expiry_date` ("Valid Until") | `b_permit_expired`: permit expired on the departure day | **None** (`b_permit_expired_no_override`) |
+| | | `b_permit`: valid today but expires before the return date | Manager / PR approver with reason |
+| | | `b_permit` satisfied with "No B permit on file" when not recorded | n/a (warning only until permits are captured) |
+
+The permit gate applies to vehicles owned by a Lesotho organization, or any vehicle with a permit recorded. The departing Driver Vehicle Check shows a *Vehicle documents* panel (`src/components/VehicleDocumentsPanel.tsx`) with both documents for the selected vehicle; the dashboard raises 60-day, 30-day and expired alerts (`b-permit-*`). Helpers: `src/lib/vehicle-permit.ts`; tests: `npm run test:vehicle-permit`.

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { bPermitStatus, parsePermitExpiryInput, parsePermitNumberInput } from "@/lib/vehicle-permit";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recalculateVehicleRequestFuel } from "@/lib/vehicle-request-fuel";
@@ -24,6 +25,8 @@ function vehicleAuditSubset(r: Record<string, unknown>): Record<string, unknown>
     pool: r.pool,
     asset_class: r.asset_class,
     organization_id: r.organization_id,
+    b_permit_number: r.b_permit_number ?? null,
+    b_permit_expiry_date: r.b_permit_expiry_date ?? null,
   };
 }
 
@@ -51,6 +54,74 @@ export async function PATCH(
   const existing = db.prepare("SELECT * FROM vehicles WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const beforeVehicle = vehicleAuditSubset(existing);
+
+  // Enforce verified auth + fleet-management/approver role on B-permit edits so
+  // unauthenticated or unauthorized callers cannot alter/clear a permit to bypass
+  // the departure gate.
+  // Only an actual change to a permit value counts as a permit edit: the vehicle edit form
+  // (and older clients) may send the unchanged permit fields with every save.
+  const normPermitNumber = (v: unknown): string => String(v ?? "").trim();
+  const normPermitExpiry = (v: unknown): string => {
+    const t = String(v ?? "").trim();
+    return t ? t.slice(0, 10) : "";
+  };
+  const permitNumberChanged =
+    body.bPermitNumber !== undefined && normPermitNumber(body.bPermitNumber) !== normPermitNumber(existing.b_permit_number);
+  const permitExpiryChanged =
+    body.bPermitExpiryDate !== undefined &&
+    normPermitExpiry(body.bPermitExpiryDate) !== normPermitExpiry(existing.b_permit_expiry_date);
+  const touchesPermit = permitNumberChanged || permitExpiryChanged;
+  let permitClearReason = "";
+  if (touchesPermit) {
+    if (!user) {
+      return NextResponse.json(
+        {
+          error: "Sign in to update vehicle B permit details.",
+          reason: "auth_required",
+        },
+        { status: 401 }
+      );
+    }
+    const canEditPermit =
+      (canSignOffVehicleStatus(user.role || "") && user.role !== "fleet_lead") ||
+      isFleetManagementForOrg(db, String(existing.organization_id || ""), user);
+    if (!canEditPermit) {
+      return NextResponse.json(
+        {
+          error: "Updating vehicle B permit details requires fleet management or admin permissions.",
+          reason: "forbidden_permit_edit",
+        },
+        { status: 403 }
+      );
+    }
+    // Prevent silent clearing of an expired B permit (which would downgrade
+    // expired -> not_on_file and bypass the hard departure block) without an
+    // explicit written audit reason.
+    if (body.bPermitExpiryDate !== undefined) {
+      let nextExpiry: string | null;
+      try {
+        nextExpiry = parsePermitExpiryInput(body.bPermitExpiryDate);
+      } catch (err) {
+        return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+      }
+      const todayYmd = now.slice(0, 10);
+      const currentPermit = bPermitStatus(todayYmd, existing.b_permit_expiry_date);
+      if (currentPermit.state === "expired" && nextExpiry === null) {
+        const clearReason = String(body.permitClearReason ?? body.reason ?? "").trim();
+        if (clearReason.length < 8) {
+          return NextResponse.json(
+            {
+              error:
+                "Clearing an expired B permit requires a written reason (at least 8 characters) for the audit trail.",
+              reason: "expired_permit_clear_reason_required",
+            },
+            { status: 400 }
+          );
+        }
+        permitClearReason = clearReason;
+      }
+    }
+  }
 
   const fields: string[] = [];
   const values: unknown[] = [];
@@ -108,6 +179,8 @@ export async function PATCH(
     fuelConsumptionLPer100km: "fuel_consumption_l_per_100km",
     fuelConsumptionSource: "fuel_consumption_source",
     registrationDiscExpiryDate: "registration_disc_expiry_date",
+    bPermitNumber: "b_permit_number",
+    bPermitExpiryDate: "b_permit_expiry_date",
   };
 
   // Enforce status preconditions before staging the column update.
@@ -207,6 +280,13 @@ export async function PATCH(
         const s = String(v ?? "").trim();
         v = s === "" ? null : s.slice(0, 10);
       }
+      if (jsKey === "bPermitExpiryDate" || jsKey === "bPermitNumber") {
+        try {
+          v = jsKey === "bPermitExpiryDate" ? parsePermitExpiryInput(v) : parsePermitNumberInput(v);
+        } catch (err) {
+          return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+        }
+      }
       values.push(v);
     }
   }
@@ -273,7 +353,7 @@ export async function PATCH(
       actor: actorFrom(user),
       before: beforeVehicle,
       after: vehicleAuditSubset(updated),
-      reason: statusReason || undefined,
+      reason: [statusReason, permitClearReason].filter(Boolean).join(" | ") || undefined,
     });
   }
   await pushVehicleToPr(updated);

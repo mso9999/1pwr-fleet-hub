@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { VehicleDocumentsPanel } from "@/components/VehicleDocumentsPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -312,6 +313,10 @@ interface VehicleOption {
   model: string;
   /** Drives which D018 operator category the driver combobox filters on. */
   asset_class?: string | null;
+  owner_country?: string | null;
+  registration_disc_expiry_date?: string | null;
+  b_permit_number?: string | null;
+  b_permit_expiry_date?: string | null;
 }
 
 interface Props {
@@ -441,6 +446,8 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
     touchedRef.current.add(key);
     setPrefilled((p) => (p[key] ? { ...p, [key]: false } : p));
   }
+
+  const selectedVehicle = useMemo(() => vehicles.find((x) => x.id === selectedVehicleId) ?? null, [vehicles, selectedVehicleId]);
 
   const selectedAssetClass = useMemo(() => {
     const v = vehicles.find((x) => x.id === selectedVehicleId);
@@ -941,6 +948,12 @@ export function DriverVehicleCheckForm({ vehicles, organizationId, onComplete, o
               </div>
             )}
           </div>
+
+          <VehicleDocumentsPanel
+            vehicle={selectedVehicle}
+            todayYmd={new Date().toLocaleDateString("en-CA")}
+            tripEndYmd={missionCtx ? (missionCtx.returnDate || missionCtx.departureDate || "").slice(0, 10) || null : null}
+          />
 
           <div className="space-y-4 rounded-xl border border-zinc-200 bg-zinc-50/80 p-4" data-tutorial="tutorial-dvc-photos">
             <div className="grid gap-4 md:grid-cols-2">

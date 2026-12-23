@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { registrationDiscMissionBlocked } from "@/lib/registration-disc";
+import { bPermitStatus } from "@/lib/vehicle-permit";
 import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { vehicleAllocationOrgError } from "@/lib/vehicle-org-scope";
 
@@ -84,7 +85,9 @@ export function evaluateTripReadiness(
 
   const vehicle = db
     .prepare(
-      "SELECT id, code, status, organization_id, seconded_to_org, registration_disc_expiry_date FROM vehicles WHERE id = ?"
+      `SELECT v.id, v.code, v.status, v.organization_id, v.seconded_to_org, v.registration_disc_expiry_date,
+              v.b_permit_number, v.b_permit_expiry_date, o.country AS owner_country
+         FROM vehicles v LEFT JOIN organizations o ON o.id = v.organization_id WHERE v.id = ?`
     )
     .get(input.vehicleId) as
     | {
@@ -94,6 +97,9 @@ export function evaluateTripReadiness(
         organization_id: string;
         seconded_to_org: string | null;
         registration_disc_expiry_date: string | null;
+        b_permit_number: string | null;
+        b_permit_expiry_date: string | null;
+        owner_country: string | null;
       }
     | undefined;
 
@@ -141,6 +147,33 @@ export function evaluateTripReadiness(
           ? `${vehicle.code}: disc valid through ${String(vehicle.registration_disc_expiry_date).slice(0, 10)} for this window.`
           : `${vehicle.code}: no registration disc expiry on file for this window.`,
     });
+  }
+
+  // Lesotho B permit. Expired on the departure day = `b_permit_expired` (depart route treats
+  // it as policy-hard, like driving unlicensed). Lapsing before the return date = `b_permit`
+  // (approver may override). Not on file = warning only until permits are captured.
+  const permitTracked =
+    String(vehicle.owner_country || "").toUpperCase() === "LS" || !!String(vehicle.b_permit_expiry_date || "").trim();
+  if (permitTracked) {
+    const permit = bPermitStatus(checkDate, vehicle.b_permit_expiry_date, input.missionCalendarEndDay);
+    const number = String(vehicle.b_permit_number || "").trim();
+    const prefix = `${vehicle.code}${number ? ` (permit ${number})` : ""}: `;
+    if (permit.state === "expired") {
+      gates.push({ id: "b_permit_expired", label: "B permit", status: "blocked", detail: prefix + permit.message });
+    } else {
+      gates.push({
+        id: "b_permit",
+        label: "B permit",
+        status: permit.state === "lapses_during_trip" ? "blocked" : "satisfied",
+        detail:
+          prefix +
+          (permit.state === "lapses_during_trip"
+            ? `${permit.message} Renew it first, or ask a manager or PR approver to override.`
+            : permit.state === "not_on_file"
+              ? "No B permit on file. Check the paper permit in the vehicle and record it on the vehicle page."
+              : permit.message),
+      });
+    }
   }
 
   const tripId = String(input.tripId || "").trim();

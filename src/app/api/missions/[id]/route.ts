@@ -142,15 +142,15 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const user = await getVerifiedFleetUser(request);
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id: rawId } = await params;
-  const id = resolveIdParam(getDb(), "M", rawId);
   const db = getDb();
+  const id = resolveIdParam(db, "M", rawId);
   const row = db.prepare("SELECT * FROM missions WHERE id = ?").get(id);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  const user = await getVerifiedFleetUser(request);
   const approval = String((row as Record<string, unknown>).approval_status || "").toLowerCase();
   if (approval === "draft") {
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const canView = canViewPrivateDraft({
       role: user.role,
       department: user.department,

@@ -172,6 +172,33 @@ export function GET(request: NextRequest): NextResponse {
     }
   }
 
+  // Lesotho B permits: same 60/30/expired tiers as the registration disc.
+  const permitRows = db
+    .prepare(
+      `SELECT id, code, b_permit_number AS num, b_permit_expiry_date AS exp
+       FROM vehicles
+       WHERE ${visible.sql}
+         AND b_permit_expiry_date IS NOT NULL
+         AND length(trim(b_permit_expiry_date)) >= 10
+       ORDER BY b_permit_expiry_date ASC
+       LIMIT 24`
+    )
+    .all(...visible.params) as Array<{ id: string; code: string; num: string | null; exp: string }>;
+
+  for (const row of permitRows) {
+    const exp = row.exp.trim().slice(0, 10);
+    const tier = registrationDiscDashboardTier(today, exp);
+    if (!tier) continue;
+    const days = calendarDaysUntil(today, exp) ?? 0;
+    const label = `${row.code}: B permit${row.num ? ` ${row.num}` : ""}`;
+    alerts.push({
+      type: tier === "expired" ? "b-permit-expired" : tier === "within_30" ? "b-permit-30d" : "b-permit-60d",
+      severity: tier === "within_60" ? "medium" : "high",
+      message: tier === "expired" ? `${label} expired (${exp}) — vehicle cannot depart` : `${label} expires in ${days} day(s) (${exp})`,
+      entityId: row.id,
+    });
+  }
+
   const overdueSecondments = db
     .prepare(
       `SELECT v.id, v.code, v.secondment_expected_return AS ret, so.country AS to_country

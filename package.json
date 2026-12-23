@@ -64,6 +64,9 @@
     "unclosed:run": "tsx scripts/unclosed-archive.ts",
     "test:trip-cancel": "tsx scripts/test-trip-cancel.ts",
     "test:unclosed-tile": "tsx scripts/test-unclosed-tile.ts",
+    "test:mission-read-auth": "tsx scripts/test-mission-read-auth.ts",
+    "test:vehicle-permit": "tsx scripts/test-vehicle-permit.tsx",
+    "test:vehicle-permit-auth": "tsx scripts/test-vehicle-permit-auth.ts",
     "test:provisional-driver": "tsx scripts/test-provisional-driver.ts"
   },
   "dependencies": {

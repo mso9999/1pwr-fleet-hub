@@ -56,6 +56,8 @@ interface VehicleDetail {
   tracker_install_date: string;
   tracker_status: TrackerStatus;
   registration_disc_expiry_date?: string | null;
+  b_permit_number?: string | null;
+  b_permit_expiry_date?: string | null;
   seconded_to_org?: string | null;
   secondment_start?: string | null;
   secondment_expected_return?: string | null;
@@ -221,6 +223,8 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
   const canRecordSecondmentReturn =
     isFleetManagementRole(user?.role ?? "") || isExecutiveRole(user?.role ?? "");
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [permitExpiryDraft, setPermitExpiryDraft] = useState<string | null>(null);
   const [needsWoPrompt, setNeedsWoPrompt] = useState<{ targetStatus: VehicleStatus } | null>(null);
   const [signoffDialog, setSignoffDialog] = useState<
     { targetStatus: VehicleStatus; reason: string } | null
@@ -437,16 +441,33 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
       notes: fd.get("notes"),
       registrationDiscExpiryDate: fd.get("registrationDiscExpiryDate") || "",
     };
+    // Send permit fields only when they changed, so ordinary edits by non-management users
+    // are not treated as B-permit edits.
+    const nextPermitNumber = String(fd.get("bPermitNumber") || "").trim();
+    const nextPermitExpiry = String(fd.get("bPermitExpiryDate") || "").trim().slice(0, 10);
+    const currentPermitNumber = String(vehicle?.b_permit_number || "").trim();
+    const currentPermitExpiry = String(vehicle?.b_permit_expiry_date || "").trim().slice(0, 10);
+    const permitPayload: Record<string, string> = {};
+    if (nextPermitNumber !== currentPermitNumber) permitPayload.bPermitNumber = nextPermitNumber;
+    if (nextPermitExpiry !== currentPermitExpiry) permitPayload.bPermitExpiryDate = nextPermitExpiry;
+    const permitClearReason = String(fd.get("permitClearReason") || "").trim();
+    if (nextPermitExpiry !== currentPermitExpiry && nextPermitExpiry === "" && permitClearReason) {
+      permitPayload.permitClearReason = permitClearReason;
+    }
 
+    setSaveError(null);
     const res = await fetch(`/api/vehicles/${id}`, {
       method: "PATCH",
       headers: await jsonHeadersWithBearer(),
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, ...permitPayload }),
     });
     if (res.ok) {
       const updated = await res.json();
       setVehicle(updated);
       setIsEditing(false);
+    } else {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setSaveError(data.error || `Could not save the vehicle (HTTP ${res.status}).`);
     }
   }
 
@@ -999,6 +1020,11 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
         <CardContent>
           {isEditing ? (
             <form onSubmit={handleSave} className="grid gap-4 sm:grid-cols-2">
+              {saveError && (
+                <div role="alert" className="sm:col-span-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {saveError}
+                </div>
+              )}
               <Input name="code" label="Code" defaultValue={vehicle.code} required />
               <Input name="make" label="Make" defaultValue={vehicle.make} />
               <Input name="model" label="Model" defaultValue={vehicle.model} />
@@ -1025,6 +1051,38 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
               />
               <p className="text-xs text-zinc-500 sm:col-span-2 -mt-2">
                 Road registration (window disc). Leave empty if not tracked. Missions cannot reserve past this date without a management override.
+              </p>
+              <Input
+                name="bPermitNumber"
+                label="B permit number"
+                defaultValue={vehicle.b_permit_number || ""}
+                placeholder="e.g. 0001234"
+              />
+              <Input
+                name="bPermitExpiryDate"
+                label="B permit valid until"
+                type="date"
+                defaultValue={(vehicle.b_permit_expiry_date || "").slice(0, 10)}
+                onChange={(e) => setPermitExpiryDraft(e.target.value)}
+              />
+              {vehicle.b_permit_expiry_date &&
+                (vehicle.b_permit_expiry_date || "").slice(0, 10) < new Date().toISOString().slice(0, 10) &&
+                permitExpiryDraft === "" && (
+                  <div className="sm:col-span-2">
+                    <label className="text-sm font-medium text-zinc-700">Reason for clearing the expired B permit</label>
+                    <textarea
+                      name="permitClearReason"
+                      rows={2}
+                      minLength={8}
+                      className="mt-1.5 flex w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-950"
+                    />
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Required (at least 8 characters) and recorded in the audit trail, because clearing an expired permit lets the vehicle depart again.
+                    </p>
+                  </div>
+                )}
+              <p className="text-xs text-zinc-500 sm:col-span-2 -mt-2">
+                Lesotho road-transport B permit (&quot;Valid Until&quot; on the paper permit). A vehicle with an expired permit cannot depart; one that lapses before the return date needs an approver override.
               </p>
               <div className="sm:col-span-2">
                 <label className="text-sm font-medium text-zinc-700">Notes</label>
@@ -1055,6 +1113,14 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ id: st
                   vehicle.registration_disc_expiry_date
                     ? String(vehicle.registration_disc_expiry_date).slice(0, 10)
                     : "— (not tracked)"
+                }
+              />
+              <InfoRow
+                label="B permit"
+                value={
+                  vehicle.b_permit_expiry_date
+                    ? `${vehicle.b_permit_number ? `No. ${vehicle.b_permit_number} · ` : ""}valid until ${String(vehicle.b_permit_expiry_date).slice(0, 10)}`
+                    : "— (not on file)"
                 }
               />
               <InfoRow label="Current Location" value={vehicle.current_location} />
