@@ -21,6 +21,7 @@ This directory is the single entry point for **all API surfaces** the Fleet Hub 
 | **Trip departure** (records canonical field-deployment start) | Firebase bearer (Fleet user) | `POST /api/trips/[id]/depart` | [`TRIP_DEPARTURE.md`](./TRIP_DEPARTURE.md) |
 | **Trip check-in** (driver or fleet management) | Firebase bearer | `PATCH /api/trips/[id]/checkin` | [`TRIP_CHECKIN.md`](./TRIP_CHECKIN.md) |
 | **Draft cleanup** (scheduled purge of stale mission/trip drafts) | `X-API-Key: DRAFT_CLEANUP_SECRET` or admin/superadmin | `POST /api/sync/cleanup-drafts` | inline in repo [`README.md`](../README.md#missiontrip-drafts) |
+| **Unclosed trips/missions** (reminders, then archive; scheduled job installed disabled) | `X-API-Key: DRAFT_CLEANUP_SECRET` or fleet management / admin | `POST /api/sync/unclosed-archive[?dryRun=1]`, `POST /api/trips/{id}/cancel` | [`docs/UNCLOSED_ARCHIVE.md`](../docs/UNCLOSED_ARCHIVE.md) |
 | **AM load-out manifest link** (FM writes `trip_id` on AM docs) | Firebase user token (Manager+) or AM server key | AM REST: `POST /api/loadout-manifests/index.php` | [`FM_LOADOUT_MANIFEST_INTEGRATION.md`](./FM_LOADOUT_MANIFEST_INTEGRATION.md) |
 
 ### Fleet Hub as a consumer (things Fleet Hub calls)

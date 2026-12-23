@@ -34,6 +34,7 @@ export function syncAllocatedVehicleToPlannedTrip(
   db.prepare(
     `UPDATE trips SET vehicle_id = ?
      WHERE departed_at IS NULL AND checkin_at IS NULL
+       AND COALESCE(lifecycle_status, 'active') = 'active'
        AND (
          id = (SELECT trip_id FROM missions WHERE id = ?)
          OR mission_id = ?

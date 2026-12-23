@@ -305,6 +305,7 @@ export function listEligibleDepartureTrips(
          AND lower(m.approval_status) = 'approved'
          AND lower(coalesce(m.lifecycle_status, 'active')) = 'active'
          AND t.checkin_at IS NULL
+         AND COALESCE(t.lifecycle_status, 'active') = 'active'
          AND t.departed_at IS NULL
          AND (
            t.vehicle_id = ?
@@ -628,6 +629,7 @@ export function resolveDepartingCheckAnchor(
       `SELECT id FROM trips
         WHERE (mission_id = ? OR id = ?)
           AND departed_at IS NULL AND checkin_at IS NULL
+          AND COALESCE(lifecycle_status, 'active') = 'active'
         ORDER BY checkout_at DESC LIMIT 1`
     )
     .get(parsed.missionId, String(missionCheck.mission.trip_id || "")) as { id: string } | undefined;

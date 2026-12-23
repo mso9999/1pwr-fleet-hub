@@ -1,0 +1,13 @@
+# INSTALL DISABLED. Do not copy to /etc/systemd/system or enable without Matt's OK.
+# One daily pass of the unclosed trips/missions job (reminders, then archive) against the local app.
+# Equivalent to .github/workflows/unclosed-archive.yml, for hosts that cannot be called from GitHub.
+[Unit]
+Description=Fleet Hub: remind about, then archive, trips and missions never closed out
+After=network-online.target
+
+[Service]
+Type=oneshot
+# /var/www/fleet-hub/.env holds DRAFT_CLEANUP_SECRET, FM_SMTP_* and the FM_UNCLOSED_* settings read by the app.
+EnvironmentFile=/var/www/fleet-hub/.env
+# Add ?dryRun=1 to the URL for a run that sends and changes nothing.
+ExecStart=/bin/sh -c 'curl -fsS -X POST -H "X-API-Key: ${DRAFT_CLEANUP_SECRET}" --connect-timeout 8 --max-time 180 http://127.0.0.1:3100/api/sync/unclosed-archive'

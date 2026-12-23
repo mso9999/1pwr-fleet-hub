@@ -128,6 +128,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const guard = await requireFleetUser(request);
   if (!guard.user) return guard.response;
   try {
+    const user = guard.user;
+
     let body: Record<string, unknown>;
     try {
       body = (await request.json()) as Record<string, unknown>;
@@ -138,8 +140,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     if (!body.vehicleId || typeof body.vehicleId !== "string") {
       return NextResponse.json({ error: "vehicleId is required" }, { status: 400 });
     }
-
-    const user = guard.user;
     const db = getDb();
 
     // Defensive: legacy production DBs may predate trip_id. getDb()'s ensurePhase1Schema should handle this,

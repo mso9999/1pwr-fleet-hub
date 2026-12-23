@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, Suspense } from "react";
 import { RefTag } from "@/components/RefTag";
+import { CancelTripButton } from "@/components/CancelTripButton";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,13 +11,14 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
+import { bearerAuthHeaders, jsonHeadersWithBearer } from "@/lib/client-bearer";
 import { MediaUpload } from "@/components/MediaUpload";
 import { LoadoutManifestsSection } from "@/components/LoadoutManifestsSection";
 import { TripOdometerLog } from "@/components/TripOdometerLog";
 import { MISSION_PROFILE } from "@/lib/trip-readiness";
 import { canActOnMissionFuel } from "@/lib/fleet-roles";
+import { canStartTrip } from "@/lib/trip-permissions";
 import { isCheckinManagementRole } from "@/lib/trip-checkin";
-import { bearerAuthHeaders, jsonHeadersWithBearer } from "@/lib/client-bearer";
 import { fuelPrUrl, fuelRequestGate } from "@/lib/fuel-request-gate";
 import { TripCheckoutForm } from "./checkout-form";
 import { useTutorial } from "@/components/tutorial/tutorial-context";
@@ -39,6 +41,7 @@ interface TripRow {
   mission_lifecycle_status?: string | null;
   mission_organization_id?: string | null;
   mission_created_by_id?: string | null;
+  viewer_driver_register_ids?: string[];
   mission_fuel_budget?: number | null;
   mission_fuel_currency?: string | null;
   mission_fuel_disposition?: string | null;
@@ -64,6 +67,7 @@ interface TripRow {
   checkin_at: string | null;
   planned_departure_date?: string | null;
   departed_at?: string | null;
+  viewer_can_cancel?: boolean;
   trip_checklist_at?: string | null;
   departure_confirmed_by_name?: string | null;
   departure_discrepancy?: string | null;
@@ -352,7 +356,7 @@ function TripsPageContent(): React.ReactElement {
     if (departedAtRaw) body.departedAt = departedAtRaw;
     const res = await fetch(`/api/trips/${departTrip.id}/depart`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await jsonHeadersWithBearer(),
       body: JSON.stringify(body),
     });
     setIsDeparting(false);
@@ -541,6 +545,10 @@ function TripsPageContent(): React.ReactElement {
                         );
                       })()}
                     </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {trip.viewer_can_cancel && !trip.departed_at && (
+                        <CancelTripButton tripId={trip.id} hasMission={!!trip.mission_id} onDone={loadTrips} />
+                      )}
                     {!isPendingFleetAllocation(trip) && trip.vehicle_code ? (
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         {!trip.departed_at && (() => {
@@ -562,7 +570,11 @@ function TripsPageContent(): React.ReactElement {
                         {!trip.departed_at && trip.trip_checklist_at && (
                           <Badge variant="success" className="text-[10px]">Checklist complete</Badge>
                         )}
-                        {!trip.departed_at && (
+                        {!trip.departed_at && (trip.viewer_driver_register_ids === undefined || canStartTrip(
+                          { id: user?.id || "", email: user?.email, name: user?.name, role: user?.role, driverRegisterIds: trip.viewer_driver_register_ids },
+                          { driver_id: trip.driver_id },
+                          { created_by_id: trip.mission_created_by_id }
+                        )) && (
                           <Button size="sm" variant="outline" onClick={() => setDepartTrip(trip)}>
                             Start trip
                           </Button>
@@ -574,6 +586,7 @@ function TripsPageContent(): React.ReactElement {
                     ) : (
                       <span className="text-xs text-zinc-500">Awaiting fleet allocation</span>
                     )}
+                    </div>
                   </div>
                   <div className="px-4 pb-4 space-y-3">
                     {Array.isArray(trip.stops) && trip.stops.length > 0 && (

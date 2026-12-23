@@ -92,9 +92,9 @@ export async function PATCH(
   if (!guard.user) return guard.response;
   const { id } = await params;
   const db = getDb();
+  const user = guard.user;
   const body = await request.json();
   const now = new Date().toISOString();
-  const user = guard.user;
 
   const existing = db.prepare("SELECT * FROM driver_vehicle_checks WHERE id = ?").get(id);
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -220,9 +220,9 @@ export async function DELETE(
   const guard = await requireFleetUser(request);
   if (!guard.user) return guard.response;
   const { id } = await params;
+  const user = guard.user;
   const db = getDb();
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
-  const user = guard.user;
 
   const row = db
     .prepare("SELECT * FROM driver_vehicle_checks WHERE id = ? AND organization_id = ?")

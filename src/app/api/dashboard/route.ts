@@ -74,7 +74,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     SELECT t.id, t.ref, t.driver_name, t.destination, t.checkout_at, t.expected_return_at, t.mission_priority,
            v.code as vehicle_code, v.make as vehicle_make, v.model as vehicle_model
     FROM trips t JOIN vehicles v ON t.vehicle_id = v.id
-    WHERE t.organization_id = ? AND t.checkin_at IS NULL ORDER BY t.checkout_at DESC
+    WHERE t.organization_id = ? AND t.checkin_at IS NULL AND COALESCE(t.lifecycle_status, 'active') = 'active' ORDER BY t.checkout_at DESC
   `).all(org) as Array<Record<string, unknown>>;
   for (const trip of activeTrips) {
     trip.expected_return_date = trip.expected_return_at
@@ -120,7 +120,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const overdueTrips = db.prepare(`
     SELECT t.id, v.code, t.expected_return_at
     FROM trips t JOIN vehicles v ON t.vehicle_id = v.id
-    WHERE t.organization_id = ? AND t.checkin_at IS NULL
+    WHERE t.organization_id = ? AND t.checkin_at IS NULL AND COALESCE(t.lifecycle_status, 'active') = 'active'
       AND t.expected_return_at IS NOT NULL AND t.expected_return_at < ?
   `).all(org, new Date().toISOString()) as Array<{ id: string; code: string; expected_return_at: string }>;
   for (const t of overdueTrips) {
