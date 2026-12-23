@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, Suspense } from "react";
 import { RefTag } from "@/components/RefTag";
+import { CancelTripButton } from "@/components/CancelTripButton";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,6 +67,7 @@ interface TripRow {
   checkin_at: string | null;
   planned_departure_date?: string | null;
   departed_at?: string | null;
+  viewer_can_cancel?: boolean;
   trip_checklist_at?: string | null;
   departure_confirmed_by_name?: string | null;
   departure_discrepancy?: string | null;
@@ -543,6 +545,10 @@ function TripsPageContent(): React.ReactElement {
                         );
                       })()}
                     </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {trip.viewer_can_cancel && !trip.departed_at && (
+                        <CancelTripButton tripId={trip.id} hasMission={!!trip.mission_id} onDone={loadTrips} />
+                      )}
                     {!isPendingFleetAllocation(trip) && trip.vehicle_code ? (
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         {!trip.departed_at && (() => {
@@ -580,6 +586,7 @@ function TripsPageContent(): React.ReactElement {
                     ) : (
                       <span className="text-xs text-zinc-500">Awaiting fleet allocation</span>
                     )}
+                    </div>
                   </div>
                   <div className="px-4 pb-4 space-y-3">
                     {Array.isArray(trip.stops) && trip.stops.length > 0 && (

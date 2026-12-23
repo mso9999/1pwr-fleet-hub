@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
-import { isFleetManagementRole } from "@/lib/fleet-roles";
+import { isCronOrFleetAdmin } from "@/lib/cron-auth";
 import { runStaleApprovalTimeout } from "@/lib/stale-approval-job";
 import { runStaleNoTripCleanup } from "@/lib/stale-no-trip-job";
 import { runStaleAllocationCleanup } from "@/lib/stale-allocation-job";
@@ -18,19 +17,8 @@ import { syncFleetRolesFromHr } from "@/lib/hr-fleet-role-sync";
  * that are already cleared, cancelled, or rejected are cancelled on sight.
  * Daily GitHub Actions cron, or an admin.
  */
-function hasCronSecret(req: NextRequest): boolean {
-  const expected = String(process.env.DRAFT_CLEANUP_SECRET || "").trim();
-  if (!expected) return false;
-  const provided =
-    req.headers.get("x-api-key")?.trim() || req.nextUrl.searchParams.get("key")?.trim() || "";
-  return provided !== "" && provided === expected;
-}
-
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const user = await getVerifiedFleetUser(req);
-  const role = String(user?.role || "").toLowerCase();
-  const authorizedByRole = !!user && (isFleetManagementRole(user.role || "") || role === "superadmin" || role === "admin");
-  if (!authorizedByRole && !hasCronSecret(req)) {
+  if (!(await isCronOrFleetAdmin(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -10,20 +10,7 @@ import {
 import { doc, getDoc } from "firebase/firestore";
 import { auth, firestore } from "@/lib/firebase";
 import PrivilegeDenialOverlay from "@/components/PrivilegeDenialOverlay";
-
-interface FleetUser {
-  id: string;
-  firebaseUid: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  name: string;
-  role: string;
-  department: string;
-  organizationId: string;
-  permissionLevel: number;
-  isActive: boolean;
-}
+import { mergeFleetUserProfile, type FleetUser } from "@/lib/fleet-user-profile";
 
 interface AuthContextValue {
   user: FleetUser | null;
@@ -153,24 +140,7 @@ export function AuthProvider({ children }: AuthProviderProps): React.ReactNode {
           }),
         ]);
         if (identity || serverProfile) {
-          const fleetUser: FleetUser = {
-            id: fbUser.uid,
-            firebaseUid: fbUser.uid,
-            email: identity?.email || serverProfile?.email || fbUser.email || "",
-            firstName: identity?.firstName || serverProfile?.firstName || "",
-            lastName: identity?.lastName || serverProfile?.lastName || "",
-            name:
-              `${identity?.firstName || ""} ${identity?.lastName || ""}`.trim() ||
-              serverProfile?.name ||
-              identity?.email ||
-              "",
-            // Fleet authority comes from FM's own users table only.
-            role: serverProfile?.role || "driver",
-            department: serverProfile?.department || "",
-            organizationId: serverProfile?.organizationId || "1pwr_lesotho",
-            permissionLevel: serverProfile?.permissionLevel || 5,
-            isActive: identity ? identity.isActive !== false : true,
-          };
+          const fleetUser = mergeFleetUserProfile(fbUser, identity, serverProfile);
           setUser(fleetUser);
           if (fleetUser.organizationId) {
             persistOrg(fleetUser.organizationId);

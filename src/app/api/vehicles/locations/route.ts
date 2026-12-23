@@ -227,7 +227,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const vehicles = db.prepare(vehicleSql).all(...vehicleParams) as VehicleRow[];
 
   const activeTripRows = db
-    .prepare(`SELECT id AS trip_id, vehicle_id FROM trips WHERE organization_id = ? AND checkin_at IS NULL`)
+    .prepare(`SELECT id AS trip_id, vehicle_id FROM trips WHERE organization_id = ? AND checkin_at IS NULL AND COALESCE(lifecycle_status, 'active') = 'active'`)
     .all(orgId) as { trip_id: string; vehicle_id: string }[];
   const activeTripByVehicle = new Map<string, string>();
   for (const row of activeTripRows) {

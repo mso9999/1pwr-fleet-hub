@@ -43,7 +43,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (vehicleId) { query += " AND t.vehicle_id = ?"; params.push(vehicleId); }
   if (from) { query += " AND t.checkout_at >= ?"; params.push(from); }
   if (to) { query += " AND t.checkout_at <= ?"; params.push(to); }
-  if (openOnly) { query += " AND (t.checkin_at IS NULL OR t.checkin_at = '')"; }
+  if (openOnly) { query += " AND (t.checkin_at IS NULL OR t.checkin_at = '') AND COALESCE(t.lifecycle_status, 'active') = 'active'"; }
   query += " ORDER BY t.checkout_at DESC LIMIT ?";
   params.push(limit);
 
