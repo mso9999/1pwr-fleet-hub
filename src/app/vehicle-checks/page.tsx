@@ -163,7 +163,7 @@ const EQUIP_KEYS = [
   "equip_tool_inverter",
 ];
 
-export function VehicleChecksPageContent() {
+function VehicleChecksPageContent() {
   const { organizationId } = useAuth();
   const { active, trackId, stepIndex } = useTutorial();
   const [checks, setChecks] = useState<CheckRow[]>([]);
