@@ -29,6 +29,13 @@ req.cache[authPath] = {
       const h = r.headers.get("authorization") || "";
       return h.startsWith("Bearer ") ? USERS[h.slice(7)] ?? null : null;
     },
+    // Routes guarded by requireFleetUser call verifyFleetUser.
+    verifyFleetUser: async (r: Request) => {
+      const h = r.headers.get("authorization") || "";
+      if (!h.startsWith("Bearer ")) return { user: null, reason: "no_bearer" };
+      const user = USERS[h.slice(7)] ?? null;
+      return user ? { user, reason: "ok" } : { user: null, reason: "bad_token" };
+    },
   },
 } as unknown as NodeJS.Module;
 
