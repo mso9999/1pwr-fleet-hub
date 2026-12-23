@@ -51,6 +51,18 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    slug: "requester-approved-mission-trip-picker",
+    title: "Requesters can see their approved missions when creating a trip",
+    summary: "Approved, active missions with no open trip now appear for the person who requested them.",
+    category: "fix",
+    audience: "all",
+    effectiveAt: "2026-12-23",
+    pages: [{
+      title: "Approved mission missing from Create trip",
+      bodyMd: "A mission requester could see their approved mission on Missions but get **No eligible missions** under **Trips → Create Trip**. This is fixed. After signing in again, an approved, active mission without an open trip is available to its requester. The existing passenger, designated-driver and Fleet permissions still apply.",
+    }],
+  },
+  {
     slug: "fleet-triage-sign-in",
     title: "Start with the Fleet recovery queue",
     summary: "Fleet leads see their country’s down vehicles and next steps when opening the dashboard after signing in.",
