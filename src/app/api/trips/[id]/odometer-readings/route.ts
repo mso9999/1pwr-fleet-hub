@@ -8,6 +8,7 @@ import { MEDIA_CATEGORY } from "@/types";
 import { v4 as uuidv4 } from "uuid";
 import path from "path";
 import { writeFile, mkdir } from "fs/promises";
+import { requireFleetUser } from "@/lib/api-guard";
 
 const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads");
 const ENTITY_TYPE = "trip_odo_reading";
@@ -16,6 +17,9 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { id: rawTripId } = await params;
   const tripId = resolveIdParam(getDb(), "T", rawTripId);
   const org = new URL(request.url).searchParams.get("org") || "1pwr_lesotho";

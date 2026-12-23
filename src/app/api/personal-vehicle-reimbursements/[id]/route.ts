@@ -5,6 +5,7 @@ import { isFleetManagementForOrg } from "@/lib/fleet-lead-scope";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { canApprovePvrClaim, pvrVehicleAvailabilityOverrideError } from "@/lib/pvr-approval-rules";
+import { requireFleetUser } from "@/lib/api-guard";
 
 const PVR_PATCH_ROLES = new Set(["fleet_lead", "manager", "admin", "finance", "superadmin"]);
 
@@ -23,6 +24,9 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(_request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
   const row = db.prepare("SELECT * FROM personal_vehicle_reimbursement_requests WHERE id = ?").get(id);

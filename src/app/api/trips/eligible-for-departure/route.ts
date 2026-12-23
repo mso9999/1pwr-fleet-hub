@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { listEligibleDepartureTrips } from "@/lib/eligible-for-departure";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * GET /api/trips/eligible-for-departure?vehicleId=X&org=Y
@@ -13,7 +14,10 @@ import { listEligibleDepartureTrips } from "@/lib/eligible-for-departure";
  * If the list is empty, `emptyHint` explains the usual dispatch follow-up
  * (no vehicle reserved yet vs reserved for a different unit).
  */
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
     const sp = request.nextUrl.searchParams;
     const vehicleId = (sp.get("vehicleId") || "").trim();

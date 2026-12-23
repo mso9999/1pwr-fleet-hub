@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * GET /api/analytics/eol
@@ -11,7 +12,10 @@ import { getDb } from "@/lib/db";
  *
  * Bands: 0-40 Active, 41-70 Monitor, 71-100 End-of-life
  */
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
 

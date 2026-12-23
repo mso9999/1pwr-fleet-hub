@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { parseBodyMarks, type BodyMark } from "@/lib/inspection-body-diagram";
 import { failEvidenceMessage } from "@/lib/inspection-validation";
 import { vehicleVisibleToOrgSql } from "@/lib/vehicle-org-scope";
+import { requireFleetUser } from "@/lib/api-guard";
 
 type ParsedRow = {
   category: string;
@@ -49,10 +49,13 @@ function inspectionAudit(r: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-export function GET(
+export async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   return (async () => {
     const { id } = await context.params;
     const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
@@ -81,11 +84,13 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const { id } = await context.params;
   const db = getDb();
   const body = await request.json();
   const org = body.organizationId || "1pwr_lesotho";
-  const user = await getVerifiedFleetUser(request);
+  const user = guard.user;
 
   const existing = db
     .prepare("SELECT * FROM inspections WHERE id = ? AND organization_id = ?")
@@ -183,9 +188,11 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const { id } = await context.params;
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
-  const user = await getVerifiedFleetUser(request);
+  const user = guard.user;
   const db = getDb();
   const row = db
     .prepare("SELECT * FROM inspections WHERE id = ? AND organization_id = ?")

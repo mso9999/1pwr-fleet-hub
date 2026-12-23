@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { vehicleCostScopeSql } from "@/lib/secondment-cost-attribution";
+import { requireFleetUser } from "@/lib/api-guard";
 
 function csvEscape(val: unknown): string {
   if (val == null) return "";
@@ -17,7 +18,10 @@ function rowsToCsv(headers: string[], rows: Record<string, unknown>[]): string {
   return lines.join("\n") + "\n";
 }
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { searchParams } = new URL(request.url);
   const org = searchParams.get("org") || "1pwr_lesotho";
   const type = searchParams.get("type") || "work-orders";

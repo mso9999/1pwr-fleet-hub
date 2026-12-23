@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { v4 as uuidv4 } from "uuid";
 import { failEvidenceMessage } from "@/lib/inspection-validation";
+import { requireFleetUser } from "@/lib/api-guard";
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const { searchParams } = new URL(request.url);
   const vehicleId = searchParams.get("vehicleId");
@@ -37,7 +40,9 @@ export function GET(request: NextRequest): NextResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const user = await getVerifiedFleetUser(request);
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+  const user = guard.user;
   const db = getDb();
   const body = await request.json();
   const id = uuidv4();

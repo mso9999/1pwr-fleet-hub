@@ -3,8 +3,12 @@ import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser, isFleetManagementRole } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
+import { requireFleetUser } from "@/lib/api-guard";
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(req);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const orgId = req.nextUrl.searchParams.get("org") || "1pwr_lesotho";
   const type = req.nextUrl.searchParams.get("type");

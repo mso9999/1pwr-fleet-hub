@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { evaluateTransmissionGate } from "@/lib/transmission-scope";
 import { resolveDepartingCheckAnchor } from "@/lib/eligible-for-departure";
 import { validateOfficeToolkit } from "@/lib/office-toolkit";
 import { v4 as uuidv4 } from "uuid";
+import { requireFleetUser } from "@/lib/api-guard";
 
 const STATUS_CHECK_FIELDS = [
   "electrics_front_lights", "electrics_rear_lights", "electrics_indicators",
@@ -79,7 +79,10 @@ function normalizePassengerManifest(raw: unknown): ManifestPassenger[] {
   return out;
 }
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
   const db = getDb();
   const sp = request.nextUrl.searchParams;
@@ -122,11 +125,10 @@ export function GET(request: NextRequest): NextResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   try {
-    const user = await getVerifiedFleetUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const user = guard.user;
 
     let body: Record<string, unknown>;
     try {

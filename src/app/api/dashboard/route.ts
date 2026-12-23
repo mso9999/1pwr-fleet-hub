@@ -3,8 +3,12 @@ import { getDb } from "@/lib/db";
 import { organizationDateOf } from "@/lib/eligible-for-departure";
 import { registrationDiscDashboardTier, calendarDaysUntil } from "@/lib/registration-disc";
 import { vehicleOperableByOrgSql, vehicleVisibleToOrgSql } from "@/lib/vehicle-org-scope";
+import { requireFleetUser } from "@/lib/api-guard";
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
   const db = getDb();
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";

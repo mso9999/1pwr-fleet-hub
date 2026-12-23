@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { getRouteOrigin, getSiteCoordsByCode } from "@/lib/vehicle-request-fuel";
 import { multiLegDrivingDistance } from "@/lib/route-distance";
 import { litersForDistanceKm, suggestFuelLPer100km } from "@/lib/vehicle-fuel-lookup";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * POST /api/vehicle-requests/estimate
@@ -10,6 +11,9 @@ import { litersForDistanceKm, suggestFuelLPer100km } from "@/lib/vehicle-fuel-lo
  * One HQ→site hop via shared multi-leg helper (OSRM, else haversine × 1.4).
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const body = await request.json();
   const organizationId = body.organizationId || "1pwr_lesotho";
   const siteCode = String(body.destinationSiteCode || "").trim();

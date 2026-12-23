@@ -9,6 +9,7 @@ import {
 import { usesLesothoLegacySiteCoords } from "@/lib/site-orgs";
 import { getRouteOrigin } from "@/lib/vehicle-request-fuel";
 import { vehicleOperableByOrgSql, vehicleVisibleToOrgSql } from "@/lib/vehicle-org-scope";
+import { requireFleetUser } from "@/lib/api-guard";
 
 const SINOTRACK_SERVERS = ["https://245.sinotrack.com", "https://242.sinotrack.com"];
 const SINOTRACK_PASSWORD = "123456";
@@ -199,6 +200,9 @@ function buildDefaultIncidentLocation(
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { searchParams } = new URL(request.url);
   const orgId = searchParams.get("organizationId") || "1pwr_lesotho";
   const vehicleIdFilter = searchParams.get("vehicleId")?.trim() || "";

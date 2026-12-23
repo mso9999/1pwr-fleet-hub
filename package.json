@@ -12,6 +12,7 @@
     "ingest-maintenance": "tsx scripts/ingest-maintenance-history.ts",
     "migrate-d018": "tsx scripts/migrate-d018-from-xlsx.ts",
     "backfill:vehicle-status": "tsx scripts/backfill-vehicle-status-vs-wo.ts",
+    "test:api-route-auth": "tsx scripts/test-api-route-auth.ts",
     "test:vehicle-check-context": "tsx scripts/test-vehicle-check-context.ts",
     "test:ehs-compliance": "tsx scripts/test-ehs-operator-compliance.ts",
     "test:fm-app-quiz": "tsx scripts/test-fm-app-quiz.ts",

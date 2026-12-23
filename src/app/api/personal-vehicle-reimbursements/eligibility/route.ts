@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { countOperationalVehiclesInPool } from "@/lib/pvr-eligibility";
 import { getDb } from "@/lib/db";
 import { getPvrRateSnapshotForOrg } from "@/lib/pvr-rates";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * GET /api/personal-vehicle-reimbursements/eligibility?org=
  * Returns whether a personal-vehicle claim may be opened (no operational fleet vehicles available).
  */
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
     const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
     const db = getDb();

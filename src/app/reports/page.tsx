@@ -22,11 +22,40 @@ export default function ReportsPage(): React.ReactElement {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
+  const [downloading, setDownloading] = useState<ExportType | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
   function href(type: ExportType): string {
     const p = new URLSearchParams({ org: organizationId, type, format: "csv" });
     if (from) p.set("from", from);
     if (to) p.set("to", to);
     return `/api/reports/export?${p.toString()}`;
+  }
+
+  // The export API requires sign-in, so download through fetch (which carries the
+  // ID token) rather than a plain link.
+  async function download(type: ExportType): Promise<void> {
+    setError(null);
+    setDownloading(type);
+    try {
+      const res = await fetch(href(type));
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const disposition = res.headers.get("content-disposition") || "";
+      const match = /filename="?([^";]+)"?/i.exec(disposition);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = match?.[1] || `${type}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setDownloading(null);
+    }
   }
 
   return (
@@ -57,6 +86,12 @@ export default function ReportsPage(): React.ReactElement {
         </CardContent>
       </Card>
 
+      {error ? (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      ) : null}
+
       <div className="space-y-2">
         {(
           [
@@ -72,14 +107,17 @@ export default function ReportsPage(): React.ReactElement {
             ["personal-vehicle-reimbursements", "Personal vehicle reimbursement claims (finance)"],
           ] as const
         ).map(([type, label]) => (
-          <a
+          <button
             key={type}
-            href={href(type)}
-            download
-            className="flex w-full items-center rounded-lg border border-zinc-200 bg-white px-4 py-3 text-sm font-medium text-zinc-800 shadow-sm hover:bg-zinc-50"
+            type="button"
+            onClick={() => void download(type)}
+            disabled={downloading !== null}
+            aria-busy={downloading === type}
+            className="flex w-full items-center rounded-lg border border-zinc-200 bg-white px-4 py-3 text-left text-sm font-medium text-zinc-800 shadow-sm hover:bg-zinc-50 disabled:opacity-60"
           >
             {label}
-          </a>
+            {downloading === type ? <span className="ml-auto text-xs text-zinc-500">…</span> : null}
+          </button>
         ))}
       </div>
     </div>

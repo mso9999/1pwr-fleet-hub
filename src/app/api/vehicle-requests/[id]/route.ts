@@ -13,6 +13,7 @@ import { requestorMayEditRequest } from "@/lib/vehicle-request-duplicates";
 import { isApprovedOperatorIdForCategory, issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { DEFAULT_OPERATOR_CATEGORY } from "@/lib/ehs-operator-categories";
 import { ASSET_CLASS } from "@/types";
+import { requireFleetUser } from "@/lib/api-guard";
 
 function vehicleRequestAudit(r: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -31,6 +32,9 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(_request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
   const row = db.prepare(`

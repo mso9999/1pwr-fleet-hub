@@ -1,13 +1,13 @@
 import { defaultCurrencyForOrg } from "@/lib/org-currency";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { canAdvanceWorkOrderStatus } from "@/lib/fleet-roles";
 import { WORK_ORDER_VALID_TRANSITIONS } from "@/lib/work-order-transitions";
 import { laborGateForCompletion } from "@/lib/work-order-completion";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
 import { cachePRStatusForWorkOrder } from "@/lib/firestore-sync";
+import { requireFleetUser } from "@/lib/api-guard";
 
 function workOrderAudit(r: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -56,9 +56,12 @@ function prCacheIsStale(
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
 
@@ -155,11 +158,13 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const { id } = await params;
   const db = getDb();
   const body = await request.json();
   const now = new Date().toISOString();
-  const user = await getVerifiedFleetUser(request);
+  const user = guard.user;
 
   const existing = db.prepare("SELECT * FROM work_orders WHERE id = ?").get(id) as WORow | undefined;
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });

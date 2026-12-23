@@ -2,13 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveVehicleSite } from "@/lib/org-hq-site";
 import { defaultCurrencyForOrg } from "@/lib/org-currency";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { pushVehicleRowToPr as pushVehicleToPr } from "@/lib/pr-vehicle-sync";
 import { vehicleVisibleToOrgSql } from "@/lib/vehicle-org-scope";
 import { v4 as uuidv4 } from "uuid";
+import { requireFleetUser } from "@/lib/api-guard";
 
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const db = getDb();
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status");
@@ -57,9 +60,11 @@ export function GET(request: NextRequest): NextResponse {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const db = getDb();
   const body = await request.json();
-  const user = await getVerifiedFleetUser(request);
+  const user = guard.user;
   const createdById = user?.id ?? "";
   const createdByName = user ? user.name || user.email : "";
   const requestedOrg = String(body.organizationId || "").trim().toLowerCase();

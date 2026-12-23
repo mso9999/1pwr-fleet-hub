@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { getVerifiedFleetUser } from "@/lib/server-auth";
 import { recordMutation } from "@/lib/record-mutation-log";
 import { auditActorFrom } from "@/lib/mutation-audit";
+import { requireFleetUser } from "@/lib/api-guard";
 
 function dvcAudit(r: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -65,9 +65,12 @@ function normalizePassengerManifest(raw: unknown): ManifestPassenger[] {
 }
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const { id } = await params;
   const db = getDb();
   const row = db.prepare(`
@@ -85,12 +88,11 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const { id } = await params;
   const db = getDb();
-  const user = await getVerifiedFleetUser(request);
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const user = guard.user;
   const body = await request.json();
   const now = new Date().toISOString();
 
@@ -215,11 +217,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const { id } = await params;
-  const user = await getVerifiedFleetUser(request);
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const user = guard.user;
   const db = getDb();
   const org = request.nextUrl.searchParams.get("org") || "1pwr_lesotho";
 

@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { vehicleVisibleToOrgSql } from "@/lib/vehicle-org-scope";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * Distinct filter values for the vehicle list (locations, pool) scoped by org.
  */
-export function GET(request: NextRequest): NextResponse {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   try {
     const org = new URL(request.url).searchParams.get("org") || "1pwr_lesotho";
     const db = getDb();

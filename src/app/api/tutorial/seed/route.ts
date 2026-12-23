@@ -5,6 +5,7 @@ import {
   seedTutorialPendingMission,
   seedTutorialSandboxMission,
 } from "@/lib/tutorial-sandbox";
+import { requireFleetUser } from "@/lib/api-guard";
 
 /**
  * Tutorial demo data:
@@ -13,6 +14,9 @@ import {
  * - `trackId: "missionApproval"`: ensures a PENDING sandbox mission so approvers can practice the decision (idempotent per org). No notification email is sent for sandbox missions.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
+
   const body = (await request.json().catch(() => ({}))) as {
     organizationId?: string;
     trackId?: string;
