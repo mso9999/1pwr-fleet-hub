@@ -138,6 +138,8 @@ const CLASS_FALLBACK_L_PER_100: Record<string, number> = {
   "4wd": 12,
   "cargo-truck": 30,
   tractor: 20,
+  motorcycle: 3,
+  tricycle: 5,
 };
 
 /**

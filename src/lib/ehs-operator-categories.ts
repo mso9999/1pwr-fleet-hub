@@ -283,6 +283,11 @@ export function assetClassToOperatorCategory(assetClass: string | null | undefin
       return "fleet_vehicle_onroad_heavy";
     case "tractor":
       return "tractor";
+    // Motorcycles and motor tricycles (Benin field bikes, cargo tricycle) need the
+    // motorcycle on-road authorization, not the light-vehicle one.
+    case "motorcycle":
+    case "tricycle":
+      return "motorcycle_onroad";
     case "yellow-plant":
       // Yellow plant covers excavator / telehandler / drill rig / crane — ambiguous here,
       // the UI chooses how to gate further when the specific piece is known.

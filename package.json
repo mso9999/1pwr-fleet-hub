@@ -20,6 +20,7 @@
     "test:fuel-request-gate": "tsx scripts/test-fuel-request-gate.ts",
     "test:ehs-written-offroad": "tsx scripts/test-ehs-written-offroad-sync.ts",
     "test:registration-disc": "tsx scripts/test-registration-disc.ts",
+    "test:asset-classes": "tsx scripts/test-asset-classes.ts",
     "test:transmission-scope": "tsx scripts/test-transmission-scope.ts",
     "test:wo-labor-gate": "tsx scripts/test-wo-labor-gate.ts",
     "test:fleet-performance": "tsx scripts/test-fleet-performance.ts",
