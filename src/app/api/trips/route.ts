@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { issuedProvisionalDriverBlock } from "@/lib/approved-drivers";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
+import { requireFleetUser } from "@/lib/api-guard";
 import { CREATE_TRIP_FORBIDDEN, canCreateTripForMission } from "@/lib/trip-permissions";
 import { loadMissionTripFacts, loadTripActor } from "@/lib/trip-permissions-db";
 import {
@@ -25,6 +26,8 @@ import {
 } from "@/lib/trip-route";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
+  const guard = await requireFleetUser(request);
+  if (!guard.user) return guard.response;
   const db = getDb();
   const { searchParams } = new URL(request.url);
   const draftsOnly = searchParams.get("drafts") === "true";
@@ -36,10 +39,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const allOrgs = searchParams.get("allOrgs") === "true" && vehicleId;
 
   if (draftsOnly) {
-    const user = await getVerifiedFleetUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const user = guard.user;
     db.prepare(
       "DELETE FROM trip_drafts WHERE status = 'draft' AND datetime(expires_at) <= datetime('now')"
     ).run();
@@ -91,7 +91,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   query += " ORDER BY t.checkout_at DESC LIMIT 100";
 
-  const viewer = await getVerifiedFleetUser(request);
+  const viewer = guard.user;
   const viewerDriverIds = viewer ? loadTripActor(db, viewer)?.driverRegisterIds ?? [] : undefined;
   const trips = (db.prepare(query).all(...params) as Array<Record<string, unknown>>).map((t): Record<string, unknown> => {
     const row: Record<string, unknown> = viewerDriverIds
