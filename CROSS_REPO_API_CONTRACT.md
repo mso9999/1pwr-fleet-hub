@@ -24,7 +24,8 @@ The key is provisioned in FM's `.env` and shared with PR + AM.
 | GET/POST | `/api/integrations/v1/work-orders/{id}` + `/pr-links` | Work order ↔ PR link | `{...}` | PR |
 | POST | `/api/integrations/v1/ehs-operators/written-offroad` | Mark D018 `written_offroad_result=pass` after EHS written test | `{found, operatorId, writtenOffroadResult}` | EHS |
 
-Vehicle item shape: `fmVehicleId, organizationId, fleetCode, make, model, year, licensePlate, vin, engineNumber, status, prFirestoreId, updatedAt` (camelCase).
+Vehicle item shape: `fmVehicleId, organizationId, fleetCode, make, model, year, licensePlate, vin, engineNumber, transmission, drivetrain, assetClass, seatingCapacity, payloadCapacityKg, status, prFirestoreId, updatedAt` plus the secondment fields below (camelCase).
+`seatingCapacity` (seats incl. driver) and `payloadCapacityKg` (kg) are added 2026-12 for workplan generation (crew and load fit); `0` or null means not recorded.
 
 ## Consumed from other repos
 
