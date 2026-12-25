@@ -21,7 +21,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const includeInactive = searchParams.get("includeInactive") === "true";
 
   const db = getDb();
-  // Additive fields (transmission, drivetrain, assetClass) — AM caches vehicle
+  // Additive fields (transmission, drivetrain, assetClass, seatingCapacity,
+  // payloadCapacityKg) — AM caches vehicle
   // fields; the cross-repo contract allows additive changes only.
   // Secondment (additive): organizationId stays the OWNER; secondedToOrganizationId /
   // secondmentStart / secondmentExpectedReturn / operatingOrganizationId describe a loan.
@@ -34,6 +35,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     SELECT id as fmVehicleId, organization_id as organizationId, code as fleetCode,
            make, model, year, license_plate as licensePlate, vin, engine_number as engineNumber,
            transmission, drivetrain, asset_class as assetClass,
+           seating_capacity as seatingCapacity, payload_capacity_kg as payloadCapacityKg,
            status, pr_firestore_id as prFirestoreId, updated_at as updatedAt,
            NULLIF(seconded_to_org, '') as secondedToOrganizationId,
            CASE WHEN COALESCE(seconded_to_org, '') != '' THEN secondment_start END as secondmentStart,
