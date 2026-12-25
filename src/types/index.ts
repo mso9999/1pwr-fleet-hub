@@ -76,6 +76,8 @@ export const ASSET_CLASS = {
   TRACTOR: "tractor",
   TRAILER: "trailer",
   MOBILE_EQUIPMENT: "mobile-equipment",
+  MOTORCYCLE: "motorcycle",
+  TRICYCLE: "tricycle",
 } as const;
 
 export type AssetClass = (typeof ASSET_CLASS)[keyof typeof ASSET_CLASS];
@@ -88,6 +90,8 @@ export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
   tractor: "Tractors",
   trailer: "Trailers",
   "mobile-equipment": "Mobile equipment (compressors)",
+  motorcycle: "Motorcycles",
+  tricycle: "Motor tricycles (cargo)",
 };
 
 /** Display string for asset_class (handles legacy DB values before migration). */
