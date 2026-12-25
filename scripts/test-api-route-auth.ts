@@ -58,6 +58,7 @@ const GUARDED: Array<[string, "GET" | "POST" | "PATCH" | "DELETE"]> = [
   ["tracking-reports/generate", "POST"],
   ["tracking-reports", "GET"],
   ["triage", "GET"],
+  ["trips", "GET"],
   ["trips/[id]/checkin", "PATCH"],
   ["trips/[id]/odometer-readings", "GET"],
   ["trips/eligible-for-departure", "GET"],
