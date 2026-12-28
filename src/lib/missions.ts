@@ -63,6 +63,7 @@ export function insertPlannedMission(
     linkedManifestIds?: string[];
     /** Excel fuel budget snapshot; omitted / empty for public_transport. */
     fuel?: MissionFuelSnapshot | null;
+    fuelCalculatorDerived?: boolean;
   }
 ): string {
   const id = uuidv4();
@@ -147,9 +148,9 @@ export function insertPlannedMission(
         fuel_road_km, fuel_estimated_km, fuel_total_km,
         fuel_economy_km_per_l, fuel_economy_l_per_100km,
         fuel_pump_price, fuel_currency, fuel_safety_factor,
-        fuel_liters, fuel_cost, fuel_budget, fuel_legs_json, fuel_disposition,
+        fuel_liters, fuel_cost, fuel_budget, fuel_legs_json, fuel_disposition, fuel_calculator_derived,
         created_by_id, created_by_name, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       ref,
@@ -191,6 +192,7 @@ export function insertPlannedMission(
       fuel.fuel_budget,
       fuel.fuel_legs_json,
       fuel.fuel_disposition,
+      input.fuelCalculatorDerived ? 1 : 0,
       input.createdById,
       input.createdByName,
       now,

@@ -20,6 +20,7 @@ import {
 import { buildMissionFuelSnapshot, type MissionFuelSnapshot } from "@/lib/fuel-estimate";
 import { normalizeFuelDisposition } from "@/lib/fuel-calculator";
 import { submitWithMissionDuplicateReview } from "@/lib/mission-submission-review";
+import { inferFuelCalculatorDerivedFromSnapshot } from "@/lib/mission-fuel-approval";
 
 export const runtime = "nodejs";
 
@@ -131,7 +132,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
            m.assets_being_moved, m.linked_manifest_ids,
            m.fuel_total_km, m.fuel_estimated_km, m.fuel_liters, m.fuel_cost, m.fuel_budget,
            m.fuel_currency, m.fuel_economy_l_per_100km, m.fuel_pump_price, m.fuel_safety_factor,
-           m.fuel_disposition,
+           m.fuel_disposition, m.fuel_calculator_derived, m.reapproval_required, m.fuel_reapproval_reason,
+           m.fuel_pr_id, m.fuel_pr_number, m.fuel_pr_status, m.fuel_pr_error,
+           m.approved_by_id,
            m.created_by_id, m.created_by_name, m.created_at, m.updated_at,
            v.code AS assigned_vehicle_code,
            t.checkout_at AS trip_checkout_at,
@@ -391,6 +394,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       : [],
     initialApprovalStatus,
     fuel,
+    fuelCalculatorDerived: inferFuelCalculatorDerivedFromSnapshot(fuel),
   });
 
   const result = initialApprovalStatus === "pending"
