@@ -34,6 +34,7 @@
     "test:hr-vehicle-allocator": "tsx scripts/test-hr-vehicle-allocator.ts",
     "test:zm-site-sync": "tsx scripts/test-zm-site-sync.ts",
     "test:stale-wos": "tsx scripts/test-stale-wos.ts",
+    "test:mission-decision-rules": "tsx scripts/test-mission-decision-rules.ts",
     "test:mission-integration": "tsx scripts/test-mission-integration.ts",
     "test:mission-trip-drafts": "tsx scripts/test-mission-trip-drafts.ts",
     "test:mission-trip-progression": "tsx scripts/test-mission-trip-progression.ts",
