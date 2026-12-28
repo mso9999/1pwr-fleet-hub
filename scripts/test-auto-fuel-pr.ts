@@ -156,6 +156,48 @@ async function main(): Promise<void> {
   assert.equal(created.created, true);
   assert.equal(fetchCalls, 1);
 
+  const legacyBaselineMission = uuidv4();
+  const legacyBaselineTrip = uuidv4();
+  insertApprovedMission(db, legacyBaselineMission, { tripId: legacyBaselineTrip });
+  db.prepare(
+    `INSERT INTO trips (id, organization_id, vehicle_id, driver_name, odo_start, departure_location, destination,
+     mission_type, mission_profile, trip_shape, passengers, load_out, load_in, checkout_at, mission_id)
+     VALUES (?, ?, ?, 'Driver', 0, 'HQ', 'Site B', 'field', 'field', 'one_way', 'A', '', '', datetime('now'), ?)`
+  ).run(legacyBaselineTrip, ORG, VEHICLE, legacyBaselineMission);
+  db.prepare("UPDATE missions SET fuel_route_signature_at_approval = '' WHERE id = ?").run(legacyBaselineMission);
+  assert.equal(
+    fuelApproval.tripRouteDriftsFromApprovalBaseline(db, legacyBaselineMission, legacyBaselineTrip),
+    false
+  );
+  db.prepare("UPDATE trips SET destination = ? WHERE id = ?").run("Site C", legacyBaselineTrip);
+  assert.equal(
+    fuelApproval.tripRouteDriftsFromApprovalBaseline(db, legacyBaselineMission, legacyBaselineTrip),
+    true
+  );
+
+  const backfillMission = uuidv4();
+  insertApprovedMission(db, backfillMission);
+  assert.equal(
+    String(
+      (
+        db.prepare("SELECT fuel_route_signature_at_approval FROM missions WHERE id = ?").get(backfillMission) as {
+          fuel_route_signature_at_approval: string;
+        }
+      ).fuel_route_signature_at_approval
+    ),
+    ""
+  );
+  fuelApproval.backfillApprovedMissionRouteBaselines(db);
+  assert.ok(
+    String(
+      (
+        db.prepare("SELECT fuel_route_signature_at_approval FROM missions WHERE id = ?").get(backfillMission) as {
+          fuel_route_signature_at_approval: string;
+        }
+      ).fuel_route_signature_at_approval
+    ).length > 0
+  );
+
   const tripDriftMission = uuidv4();
   const tripDriftTrip = uuidv4();
   insertApprovedMission(db, tripDriftMission, { tripId: tripDriftTrip });

@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 import { deactivateOrphanAliasOrgSites } from "./orphan-site-cleanup";
+import { backfillApprovedMissionRouteBaselines } from "@/lib/mission-fuel-approval";
 
 const DB_DIR = process.env.DB_PATH
   ? path.dirname(process.env.DB_PATH)
@@ -1808,6 +1809,7 @@ function migrateMissionFuelBudget(db: Database.Database): void {
        AND fuel_total_km > 0
        AND trim(COALESCE(fuel_legs_json, '')) NOT IN ('', '[]')`
   ).run();
+  backfillApprovedMissionRouteBaselines(db);
 
   // Read-only cache of PR-app purchaseRequests stamped with fleetMissionId.
   db.exec(`

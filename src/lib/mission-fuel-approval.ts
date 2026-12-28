@@ -189,16 +189,50 @@ export type TripCreateDriftInput = {
   stopPlanChanged: boolean;
 };
 
-/** True when the live trip route no longer matches the signature stored at mission approval. */
+/**
+ * Approval route baseline: stored snapshot at approve time, or the mission's
+ * current route when legacy rows have an empty column (pre-migration approved missions).
+ */
+export function resolveFuelRouteSignatureAtApproval(db: Database.Database, missionId: string): string | null {
+  const row = db
+    .prepare("SELECT fuel_route_signature_at_approval FROM missions WHERE id = ?")
+    .get(missionId) as { fuel_route_signature_at_approval: string | null } | undefined;
+  const stored = String(row?.fuel_route_signature_at_approval || "").trim();
+  if (stored) return stored;
+  const missionRoute = loadMissionRouteSignatureInputs(db, missionId);
+  if (!missionRoute) return null;
+  return missionRouteSignature(missionRoute);
+}
+
+/** Persist route baselines for approved missions that pre-date fuel_route_signature_at_approval. */
+export function backfillApprovedMissionRouteBaselines(db: Database.Database): number {
+  const rows = db
+    .prepare(
+      `SELECT id FROM missions
+       WHERE lower(COALESCE(approval_status, '')) = 'approved'
+         AND trim(COALESCE(fuel_route_signature_at_approval, '')) = ''`
+    )
+    .all() as Array<{ id: string }>;
+  const upd = db.prepare(
+    "UPDATE missions SET fuel_route_signature_at_approval = ?, updated_at = datetime('now') WHERE id = ?"
+  );
+  let count = 0;
+  for (const { id } of rows) {
+    const missionRoute = loadMissionRouteSignatureInputs(db, id);
+    if (!missionRoute) continue;
+    upd.run(missionRouteSignature(missionRoute), id);
+    count += 1;
+  }
+  return count;
+}
+
+/** True when the live trip route no longer matches the approval baseline (stored or mission fallback). */
 export function tripRouteDriftsFromApprovalBaseline(
   db: Database.Database,
   missionId: string,
   tripId: string
 ): boolean {
-  const row = db
-    .prepare("SELECT fuel_route_signature_at_approval FROM missions WHERE id = ?")
-    .get(missionId) as { fuel_route_signature_at_approval: string | null } | undefined;
-  const baseline = String(row?.fuel_route_signature_at_approval || "").trim();
+  const baseline = resolveFuelRouteSignatureAtApproval(db, missionId);
   if (!baseline) return false;
   const tripRoute = loadTripRouteSignatureInputs(db, tripId);
   if (!tripRoute) return false;
