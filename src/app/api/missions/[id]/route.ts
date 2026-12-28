@@ -21,6 +21,7 @@ import {
 import { recomputeMissionFuel } from "@/lib/fuel-estimate";
 import { departureDateKey, openShortfall } from "@/lib/capacity-shortfall";
 import { normalizeFuelDisposition } from "@/lib/fuel-calculator";
+import { snapshotMissionFuelApprovalBaseline } from "@/lib/mission-fuel-approval";
 import { findSimilarActiveMissions } from "@/lib/mission-duplicates";
 import { UNCLOSED_ARCHIVED_STATUS } from "@/lib/unclosed-archive";
 import { restoreUnclosed } from "@/lib/unclosed-actions";
@@ -206,6 +207,7 @@ export async function PATCH(
         `UPDATE missions SET approval_status = 'approved', approved_by_id = ?, approved_by_name = ?,
          approved_at = ?, rejection_reason = '', lifecycle_status = 'active', updated_at = ? WHERE id = ?`
       ).run(user.id, user.name || user.email, now, now, id);
+      snapshotMissionFuelApprovalBaseline(db, id);
     } else if (action === "reject") {
       const reason = String(body.rejectionReason || "").trim() || "Rejected";
       db.prepare(

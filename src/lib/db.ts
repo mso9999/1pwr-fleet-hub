@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 import { deactivateOrphanAliasOrgSites } from "./orphan-site-cleanup";
+import { backfillApprovedMissionRouteBaselines } from "@/lib/mission-fuel-approval";
 
 const DB_DIR = process.env.DB_PATH
   ? path.dirname(process.env.DB_PATH)
@@ -1783,6 +1784,32 @@ function migrateMissionFuelBudget(db: Database.Database): void {
       db.exec("ALTER TABLE mission_stops ADD COLUMN lng REAL");
     }
   }
+
+  const autoPrCols: Array<[string, string]> = [
+    ["fuel_calculator_derived", "INTEGER NOT NULL DEFAULT 0"],
+    ["fuel_budget_at_approval", "REAL"],
+    ["fuel_route_signature_at_approval", "TEXT NOT NULL DEFAULT ''"],
+    ["reapproval_required", "INTEGER NOT NULL DEFAULT 0"],
+    ["fuel_reapproval_reason", "TEXT NOT NULL DEFAULT ''"],
+    ["fuel_pr_id", "TEXT NOT NULL DEFAULT ''"],
+    ["fuel_pr_number", "TEXT NOT NULL DEFAULT ''"],
+    ["fuel_pr_status", "TEXT NOT NULL DEFAULT ''"],
+    ["fuel_pr_error", "TEXT NOT NULL DEFAULT ''"],
+    ["fuel_pr_created_at", "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [col, def] of autoPrCols) {
+    if (!has(col)) {
+      db.exec(`ALTER TABLE missions ADD COLUMN ${col} ${def}`);
+    }
+  }
+  db.prepare(
+    `UPDATE missions SET fuel_calculator_derived = 1
+     WHERE fuel_calculator_derived = 0
+       AND fuel_budget > 0
+       AND fuel_total_km > 0
+       AND trim(COALESCE(fuel_legs_json, '')) NOT IN ('', '[]')`
+  ).run();
+  backfillApprovedMissionRouteBaselines(db);
 
   // Read-only cache of PR-app purchaseRequests stamped with fleetMissionId.
   db.exec(`

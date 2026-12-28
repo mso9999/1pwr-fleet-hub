@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyFleetIntegrationKey } from "@/lib/integration-auth";
 import { actorFrom, recordMutation } from "@/lib/record-mutation-log";
+import { snapshotMissionFuelApprovalBaseline } from "@/lib/mission-fuel-approval";
+import { missionRowToIntegrationPayload } from "@/lib/mission-integration-payload";
 
 export const runtime = "nodejs";
 
@@ -33,7 +35,7 @@ export async function GET(
   if (!row) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  return NextResponse.json(row);
+  return NextResponse.json(missionRowToIntegrationPayload(db, row));
 }
 
 export async function PATCH(
@@ -136,6 +138,11 @@ export async function PATCH(
   );
 
   const updated = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
+  const prevApproval = String(row.approval_status || "").toLowerCase();
+  const nextApproval = String(updated.approval_status || "").toLowerCase();
+  if (prevApproval !== "approved" && nextApproval === "approved") {
+    snapshotMissionFuelApprovalBaseline(db, id);
+  }
   recordMutation(db, {
     entityType: "mission",
     entityId: id,
@@ -154,6 +161,6 @@ export async function PATCH(
     reason: action || "hr_status_sync",
   });
 
-  return NextResponse.json(updated);
+  return NextResponse.json(missionRowToIntegrationPayload(db, updated));
 }
 

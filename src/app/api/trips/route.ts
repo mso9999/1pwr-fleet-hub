@@ -24,6 +24,12 @@ import {
   normalizeTripShape,
   routeStopsEqual,
 } from "@/lib/trip-route";
+import {
+  missionDriftRequiresReapproval,
+  setMissionReapprovalRequired,
+} from "@/lib/mission-fuel-approval";
+import { tryAutoCreateApprovedFuelPr } from "@/lib/mission-fuel-auto-pr";
+import { isUnallocatedVehicleId } from "@/lib/mission-checkout";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const guard = await requireFleetUser(request);
@@ -70,6 +76,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
            m.fuel_budget AS mission_fuel_budget,
            m.fuel_currency AS mission_fuel_currency,
            m.fuel_disposition AS mission_fuel_disposition,
+           m.reapproval_required AS mission_reapproval_required,
+           m.fuel_pr_id AS mission_fuel_pr_id,
+           m.fuel_pr_number AS mission_fuel_pr_number,
+           m.fuel_pr_status AS mission_fuel_pr_status,
+           m.fuel_pr_error AS mission_fuel_pr_error,
            (SELECT MAX(dvc.created_at)
               FROM driver_vehicle_checks dvc
              WHERE dvc.trip_id = t.id
@@ -299,9 +310,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   const mission = db
-    .prepare("SELECT destination, trip_shape, departure_date, return_date, mission_profile FROM missions WHERE id = ?")
+    .prepare(
+      "SELECT destination, departure_location, trip_shape, departure_date, return_date, mission_profile FROM missions WHERE id = ?"
+    )
     .get(missionIdRaw) as {
       destination?: string;
+      departure_location?: string;
       trip_shape?: string;
       departure_date?: string;
       return_date?: string;
@@ -504,10 +518,44 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     reason: stopPlanChanged ? routeChangeReasonRaw : "",
   });
 
+  const driftReason = missionDriftRequiresReapproval({
+    missionTripShape: String(mission?.trip_shape || "one_way"),
+    missionDestination: String(mission?.destination || ""),
+    missionDepartureLocation: String(mission?.departure_location || "HQ"),
+    missionStops: plannedStops,
+    tripShape: resolvedTripShape,
+    destination: String(body.destination || mission?.destination || ""),
+    departureLocation: String(body.departureLocation || "HQ"),
+    tripStops: incomingStops,
+    stopPlanChanged,
+  });
+  if (driftReason) {
+    setMissionReapprovalRequired(db, missionIdRaw, driftReason);
+  }
+
   const trip = db.prepare(`
     SELECT t.*, v.code as vehicle_code, v.make as vehicle_make, v.model as vehicle_model
     FROM trips t LEFT JOIN vehicles v ON t.vehicle_id = v.id
     WHERE t.id = ?
+  `).get(id) as { vehicle_code?: string } | undefined;
+
+  if (!driftReason && !isUnallocatedVehicleId(effectiveVehicleId) && !isNonCompanyMission) {
+    try {
+      await tryAutoCreateApprovedFuelPr(db, {
+        missionId: missionIdRaw,
+        tripId: id,
+        vehicleId: effectiveVehicleId,
+        vehicleCode: trip?.vehicle_code,
+      });
+    } catch (e) {
+      console.error("[api/trips POST] auto fuel PR", e);
+    }
+  }
+
+  const refreshedTrip = db.prepare(`
+    SELECT t.*, v.code as vehicle_code, v.make as vehicle_make, v.model as vehicle_model
+    FROM trips t LEFT JOIN vehicles v ON t.vehicle_id = v.id
+    WHERE t.id = ?
   `).get(id);
-  return NextResponse.json(trip, { status: 201 });
+  return NextResponse.json(refreshedTrip, { status: 201 });
 }

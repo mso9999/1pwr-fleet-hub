@@ -24,7 +24,7 @@ import {
   assertMissionHasPlannedTripForVehicleAllocation,
   syncAllocatedVehicleToPlannedTrip,
 } from "@/lib/mission-checkout";
-import { recomputeMissionFuel } from "@/lib/fuel-estimate";
+import { onMissionVehicleAllocated } from "@/lib/mission-fuel-recompute-guard";
 import { vehicleAllocationOrgError } from "@/lib/vehicle-org-scope";
 import { orgCountryCode } from "@/lib/vehicle-secondment";
 
@@ -271,9 +271,12 @@ export async function POST(
   }
 
   try {
-    await recomputeMissionFuel(db, missionId);
+    const vehicleCode = db.prepare("SELECT code FROM vehicles WHERE id = ?").get(vehicleId) as
+      | { code: string }
+      | undefined;
+    await onMissionVehicleAllocated(db, missionId, vehicleId, vehicleCode?.code);
   } catch (e) {
-    console.error("[reserve-vehicle] fuel recompute", e);
+    console.error("[reserve-vehicle] fuel recompute / auto PR", e);
   }
 
   recordMutation(db, {

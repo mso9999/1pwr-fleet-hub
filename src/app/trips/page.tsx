@@ -19,7 +19,7 @@ import { MISSION_PROFILE } from "@/lib/trip-readiness";
 import { canActOnMissionFuel } from "@/lib/fleet-roles";
 import { canStartTrip } from "@/lib/trip-permissions";
 import { isCheckinManagementRole } from "@/lib/trip-checkin";
-import { fuelPrUrl, fuelRequestGate } from "@/lib/fuel-request-gate";
+import { fuelPrRecordUrl, fuelPrUrl, fuelRequestGate } from "@/lib/fuel-request-gate";
 import { TripCheckoutForm } from "./checkout-form";
 import { useTutorial } from "@/components/tutorial/tutorial-context";
 import {
@@ -45,6 +45,11 @@ interface TripRow {
   mission_fuel_budget?: number | null;
   mission_fuel_currency?: string | null;
   mission_fuel_disposition?: string | null;
+  mission_reapproval_required?: number | null;
+  mission_fuel_pr_id?: string | null;
+  mission_fuel_pr_number?: string | null;
+  mission_fuel_pr_status?: string | null;
+  mission_fuel_pr_error?: string | null;
   vehicle_id: string | null;
   vehicle_code: string | null;
   vehicle_make: string | null;
@@ -127,11 +132,23 @@ function TripFuelLine({
     assigned_vehicle_id: isPendingFleetAllocation(trip) ? null : trip.vehicle_id,
     assigned_vehicle_code: trip.vehicle_code,
     fuel_budget: trip.mission_fuel_budget,
+    reapproval_required: trip.mission_reapproval_required,
+    fuel_pr_id: trip.mission_fuel_pr_id,
+    fuel_pr_number: trip.mission_fuel_pr_number,
+    fuel_pr_status: trip.mission_fuel_pr_status,
+    fuel_pr_error: trip.mission_fuel_pr_error,
   });
   const money =
     trip.mission_fuel_budget != null && Number(trip.mission_fuel_budget) > 0
       ? `${Number(trip.mission_fuel_budget).toLocaleString()} ${trip.mission_fuel_currency || ""}`.trim()
       : null;
+  if (!gate.ready && gate.reason === "reapproval_required") {
+    return (
+      <p className="mt-2 text-xs text-amber-800">
+        Fuel PO is on hold until the mission is re-approved (route or vehicle fuel estimate changed after approval).
+      </p>
+    );
+  }
   if (!gate.ready && gate.reason === "assign_vehicle") {
     return (
       <p className="mt-2 text-xs text-zinc-600">
@@ -139,10 +156,34 @@ function TripFuelLine({
       </p>
     );
   }
+  if (!gate.ready && gate.reason === "auto_pr_pending") {
+    return (
+      <p className="mt-2 text-xs text-amber-800">
+        Auto fuel PO pending — PR system unreachable. Retry from the mission fuel panel
+        {gate.error ? ` (${gate.error})` : ""}.
+      </p>
+    );
+  }
   if (!gate.ready && gate.reason === "no_budget") {
     return <p className="mt-2 text-xs text-zinc-600">Fuel budget is not calculated on the mission yet.</p>;
   }
   if (!gate.ready) return null;
+  if (gate.autoApprovedPr) {
+    return (
+      <p className="mt-2 text-xs text-zinc-700">
+        Fuel PO{" "}
+        <a
+          className="font-medium text-sky-800 underline"
+          href={fuelPrRecordUrl(gate.autoApprovedPr.prId)}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {gate.autoApprovedPr.prNumber}
+        </a>
+        {money ? ` · budget ${money}` : ""} (auto-approved at trip creation).
+      </p>
+    );
+  }
   return (
     <p className="mt-2 text-xs text-zinc-700">
       Fuel budget {money}.{" "}

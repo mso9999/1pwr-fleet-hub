@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db";
 import { verifyFleetIntegrationKey } from "@/lib/integration-auth";
 import { insertPlannedMission } from "@/lib/missions";
 import { actorFrom, recordMutation } from "@/lib/record-mutation-log";
+import { missionRowToIntegrationPayload } from "@/lib/mission-integration-payload";
 
 export const runtime = "nodejs";
 
@@ -39,9 +40,10 @@ export function GET(request: NextRequest): NextResponse {
 
   const rows = db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
   if (id) {
-    return NextResponse.json(rows[0] ?? null);
+    const row = rows[0];
+    return NextResponse.json(row ? missionRowToIntegrationPayload(db, row) : null);
   }
-  return NextResponse.json(rows);
+  return NextResponse.json(rows.map((row) => missionRowToIntegrationPayload(db, row)));
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
@@ -61,7 +63,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     | Record<string, unknown>
     | undefined;
   if (existing) {
-    return NextResponse.json(existing);
+    return NextResponse.json(missionRowToIntegrationPayload(db, existing));
   }
 
   // Scenario B: HR per-diem may flag the trip as public_transport.

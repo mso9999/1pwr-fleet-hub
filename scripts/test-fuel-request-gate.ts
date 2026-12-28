@@ -27,6 +27,19 @@ const ready = fuelRequestGate({ ...base, trip_id: "t1" });
 assert.equal(ready.ready, true);
 if (ready.ready) assert.equal(ready.tripId, "t1");
 
+const reapproval = fuelRequestGate({ ...base, trip_id: "t1", reapproval_required: 1 });
+assert.equal(reapproval.ready, false);
+if (!reapproval.ready) assert.equal(reapproval.reason, "reapproval_required");
+
+const autoPr = fuelRequestGate({
+  ...base,
+  trip_id: "t1",
+  fuel_pr_id: "pr-1",
+  fuel_pr_number: "PO-99",
+});
+assert.equal(autoPr.ready, true);
+if (autoPr.ready) assert.equal(autoPr.autoApprovedPr?.prNumber, "PO-99");
+
 const url = fuelPrUrl({ missionId: "m1", tripId: "t1", organizationId: "1pwr_lesotho" });
 assert.match(url, /mission=m1/);
 assert.match(url, /trip=t1/);

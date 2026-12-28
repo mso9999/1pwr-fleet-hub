@@ -21,6 +21,18 @@ The key is provisioned in FM's `.env` and shared with PR + AM.
 | GET | `/api/integrations/v1/vehicles/{id}/history` | Vehicle history | `{count, history[]}` | AM |
 | GET | `/api/integrations/v1/missions` | Mission list | `{count, missions[]}` | HR, PR |
 | GET | `/api/integrations/v1/missions/{id}` | Mission detail | `{...}` | HR, PR |
+
+`GET /api/integrations/v1/missions` returns a **JSON array** of missions (not an envelope). `GET ...?id={missionId}` returns one object or `null`.
+
+Mission items include all legacy mission fields plus (additive): `approved_by`, `approved_by_id`, `approved_by_email`, `mission_approver_uid`, `mission_approver_email`, `created_by_email`, `created_by_firebase_uid`, `approved_at`, `fuel_budget`, `fuel_currency`, `fuel_disposition`, `fuel_calculator_derived`, `reapproval_required`, `fuel_reapproval_reason`, `trip_id`, `assigned_vehicle_id`, `assigned_vehicle_code`, `trip_vehicle_id`, `trip_vehicle_code`, `fuel_pr_id`, `fuel_pr_number`, `fuel_pr_status`, `fuel_pr_error`.
+
+Fleet Hub may call PR (server-to-server) when an approved mission with calculator-derived fuel gets a trip and vehicle without edits requiring re-approval:
+
+| Direction | Method | Path | Auth |
+|-----------|--------|------|------|
+| FM → PR | `POST` | `PR_FUEL_AUTO_CREATE_URL` or `{PR_API_BASE_URL}/api/integrations/v1/fuel-purchase-requests/auto` | `X-Fleet-Integration-Key: FLEET_INTEGRATION_API_KEY` |
+
+Request body (JSON): `fleetMissionId`, `fleetTripId`, `organizationId`, `vehicleId`, `vehicleCode`, `amount`, `currency`, `fuelLiters`, `paymentMethod` (default `cash`), `status` (`APPROVED`), `approver` `{ id, name, email? }`, `mission_approver_uid`, `mission_approver_email`, `mission_created_by_id`, `mission_created_by_email`, `mission_created_by_firebase_uid`, `missionApprovedAt`, `source` (`fleet_hub_trip_creation`). Response `201` or idempotent `409` with `status` exactly `APPROVED`: `prId`, `prNumber`, `status`.
 | GET/POST | `/api/integrations/v1/work-orders/{id}` + `/pr-links` | Work order ↔ PR link | `{...}` | PR |
 | POST | `/api/integrations/v1/ehs-operators/written-offroad` | Mark D018 `written_offroad_result=pass` after EHS written test | `{found, operatorId, writtenOffroadResult}` | EHS |
 

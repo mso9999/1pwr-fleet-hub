@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { jsonHeadersWithBearer } from "@/lib/client-bearer";
 import { canActOnMissionFuel } from "@/lib/fleet-roles";
-import { fuelPrUrl, fuelRequestGate, PR_APP_BASE_URL } from "@/lib/fuel-request-gate";
+import { fuelPrRecordUrl, fuelPrUrl, fuelRequestGate, PR_APP_BASE_URL } from "@/lib/fuel-request-gate";
 
 export { PR_APP_BASE_URL };
 
@@ -41,6 +41,11 @@ export interface FuelFundingMission {
   trip_id?: string | null;
   assigned_vehicle_id?: string | null;
   assigned_vehicle_code?: string | null;
+  reapproval_required?: boolean | number | null;
+  fuel_pr_id?: string | null;
+  fuel_pr_number?: string | null;
+  fuel_pr_status?: string | null;
+  fuel_pr_error?: string | null;
   pr_links?: MissionPrLink[];
 }
 
@@ -110,6 +115,25 @@ export function MissionFuelFundingCard({
       if (!res.ok) {
         const j = (await res.json().catch(() => ({}))) as { error?: string; sync?: { error?: string } };
         setError(j.sync?.error || j.error || "Could not check the PR system.");
+      }
+      onChanged();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function retryAutoFuelPr(missionId: string) {
+    setBusyId(missionId);
+    setError(null);
+    try {
+      const headers = await jsonHeadersWithBearer();
+      const res = await fetch(`/api/missions/${encodeURIComponent(missionId)}/fuel-auto-pr`, {
+        method: "POST",
+        headers,
+      });
+      const j = (await res.json().catch(() => ({}))) as { error?: string; result?: { created?: boolean; reason?: string } };
+      if (!res.ok || !j.result?.created) {
+        setError(j.error || j.result?.reason || "Auto fuel PO was not created. Try again or raise the request manually.");
       }
       onChanged();
     } finally {
@@ -239,6 +263,15 @@ export function MissionFuelFundingCard({
                     <Button type="button" size="sm">Create the trip</Button>
                   </a>
                 )}
+                {disposition !== "in_deployment_budget" && !gate.ready && gate.reason === "reapproval_required" && (
+                  <span className="text-xs text-amber-800">
+                    Route or vehicle fuel estimate changed after mission approval. The mission needs re-approval before an
+                    auto fuel PO can be created.{" "}
+                    <a className="text-sky-800 underline" href={`/vehicle-requests?mission=${encodeURIComponent(m.id)}`}>
+                      Open mission
+                    </a>
+                  </span>
+                )}
                 {disposition !== "in_deployment_budget" && !gate.ready && gate.reason === "assign_vehicle" && (
                   <span className="text-xs text-zinc-600">
                     Waiting for fleet to assign the vehicle.{" "}
@@ -246,6 +279,24 @@ export function MissionFuelFundingCard({
                       Open the trip
                     </a>
                   </span>
+                )}
+                {disposition !== "in_deployment_budget" && !gate.ready && gate.reason === "auto_pr_pending" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-amber-800">
+                      Auto fuel PO could not reach the PR system{gate.error ? `: ${gate.error}` : "."}
+                    </span>
+                    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void retryAutoFuelPr(m.id)}>
+                      Retry auto fuel PO
+                    </Button>
+                    <a
+                      href={fuelPrUrl({ missionId: m.id, tripId: gate.tripId, organizationId: org })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-sky-800 underline"
+                    >
+                      Raise manually
+                    </a>
+                  </div>
                 )}
                 {disposition !== "in_deployment_budget" && !gate.ready && gate.reason === "no_budget" && (
                   <span className="text-xs text-zinc-600">
@@ -255,7 +306,18 @@ export function MissionFuelFundingCard({
                     </a>
                   </span>
                 )}
-                {disposition !== "in_deployment_budget" && gate.ready && (
+                {disposition !== "in_deployment_budget" && gate.ready && gate.autoApprovedPr && (
+                  <a
+                    href={fuelPrRecordUrl(gate.autoApprovedPr.prId)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button type="button" size="sm" variant="default">
+                      Open fuel PO {gate.autoApprovedPr.prNumber}
+                    </Button>
+                  </a>
+                )}
+                {disposition !== "in_deployment_budget" && gate.ready && !gate.autoApprovedPr && (
                   <a
                     href={fuelPrUrl({ missionId: m.id, tripId: gate.tripId, organizationId: org })}
                     target="_blank"

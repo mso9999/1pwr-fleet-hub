@@ -15,6 +15,7 @@ import {
   registrationDiscOverrideAllowed,
 } from "@/lib/registration-disc";
 import { syncAllocatedVehicleToPlannedTrip } from "@/lib/mission-checkout";
+import { onMissionVehicleAllocated } from "@/lib/mission-fuel-recompute-guard";
 import { vehicleAllocationOrgError } from "@/lib/vehicle-org-scope";
 import { orgCountryCode } from "@/lib/vehicle-secondment";
 
@@ -261,6 +262,15 @@ export async function POST(
   });
 
   await recalculateVehicleRequestFuel(db, id);
+
+  if (missionId) {
+    const vehicleCode = String(vehicle.code || "");
+    try {
+      await onMissionVehicleAllocated(db, missionId, String(body.vehicleId), vehicleCode);
+    } catch (e) {
+      console.error("[vehicle-requests assign] auto fuel PR", e);
+    }
+  }
 
   const updated = db.prepare(`
     SELECT ${VR_SELECT_FIELDS}
