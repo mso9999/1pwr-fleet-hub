@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { verifyFleetIntegrationKey } from "@/lib/integration-auth";
 import { actorFrom, recordMutation } from "@/lib/record-mutation-log";
+import { hrUpdateConflicts, isMissionDecided, missionDecisionBlock } from "@/lib/mission-decision-rules";
 import { snapshotMissionFuelApprovalBaseline } from "@/lib/mission-fuel-approval";
 import { missionRowToIntegrationPayload } from "@/lib/mission-integration-payload";
 
@@ -14,11 +15,6 @@ function toIso(value: unknown): string {
   const d = new Date(text);
   if (Number.isNaN(d.getTime())) return new Date().toISOString();
   return d.toISOString();
-}
-
-function hasFirstDecision(row: Record<string, unknown>): boolean {
-  const approval = String(row.approval_status || "").toLowerCase();
-  return approval === "approved" || approval === "rejected";
 }
 
 export async function GET(
@@ -55,35 +51,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const incomingSourceAt = toIso(body.sourceUpdatedAt);
-  const existingSourceAt = toIso(row.hr_source_updated_at);
-  if (hasFirstDecision(row) && incomingSourceAt > existingSourceAt) {
-    recordMutation(db, {
-      entityType: "mission",
-      entityId: id,
-      organizationId: String(row.organization_id || ""),
-      action: "sync_conflict",
-      actor: actorFrom({ id: "integration", name: "HR integration" }),
-      before: {
-        approval_status: row.approval_status,
-        hr_source_updated_at: row.hr_source_updated_at,
-      },
-      after: {
-        attempted_action: body.action,
-        attempted_source_updated_at: incomingSourceAt,
-      },
-      reason: "first_writer_wins",
-    });
-    return NextResponse.json(
-      {
-        error: "Conflict: mission decision already finalized",
-        approval_status: row.approval_status,
-        hr_source_updated_at: row.hr_source_updated_at,
-      },
-      { status: 409 }
-    );
-  }
-
   const action = String(body.action || "").toLowerCase();
   const now = new Date().toISOString();
   const syncSource = String(body.syncSource || "hr_portal");
@@ -104,6 +71,40 @@ export async function PATCH(
     else if (status === "rejected") approvalStatus = "rejected";
     else if (status === "revise and resubmit") approvalStatus = "revision_requested";
     else if (status === "resubmitted" || status === "submitted") approvalStatus = "pending";
+  }
+
+  const incomingSourceAt = toIso(body.sourceUpdatedAt);
+  const block = missionDecisionBlock(row);
+  if (block || hrUpdateConflicts(row, approvalStatus, Date.parse(incomingSourceAt))) {
+    recordMutation(db, {
+      entityType: "mission",
+      entityId: id,
+      organizationId: String(row.organization_id || ""),
+      action: "sync_conflict",
+      actor: actorFrom({ id: "integration", name: "HR integration" }),
+      before: {
+        approval_status: row.approval_status,
+        lifecycle_status: row.lifecycle_status,
+        hr_source_updated_at: row.hr_source_updated_at,
+      },
+      after: {
+        attempted_action: body.action,
+        attempted_source_updated_at: incomingSourceAt,
+      },
+      reason: block ? "mission_closed" : "first_writer_wins",
+    });
+    return NextResponse.json(
+      {
+        error: block || "Conflict: mission decision already finalized",
+        approval_status: row.approval_status,
+        hr_source_updated_at: row.hr_source_updated_at,
+      },
+      { status: 409 }
+    );
+  }
+  // HR repeating the standing decision changes nothing, including who made it.
+  if (isMissionDecided(row) && approvalStatus === String(row.approval_status || "").toLowerCase()) {
+    return NextResponse.json(missionRowToIntegrationPayload(db, row));
   }
 
   db.prepare(

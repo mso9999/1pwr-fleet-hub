@@ -1,3 +1,4 @@
+import { missionDecisionBlock } from "@/lib/mission-decision-rules";
 import { resolveIdParam } from "@/lib/human-ref";
 import { submitWithMissionDuplicateReview } from "@/lib/mission-submission-review";
 import { NextRequest, NextResponse } from "next/server";
@@ -201,11 +202,15 @@ export async function PATCH(
         { status: 403 }
       );
     }
+    // Re-read after the permission lookup: the mission may have been withdrawn meanwhile.
+    const current = db.prepare("SELECT approval_status, lifecycle_status FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
+    const blocked = missionDecisionBlock(current);
+    if (blocked) return NextResponse.json({ error: blocked, reason: "mission_closed" }, { status: 409 });
     const beforeSnap = missionAuditSubset(row);
     if (action === "approve") {
       db.prepare(
         `UPDATE missions SET approval_status = 'approved', approved_by_id = ?, approved_by_name = ?,
-         approved_at = ?, rejection_reason = '', lifecycle_status = 'active', updated_at = ? WHERE id = ?`
+         approved_at = ?, rejection_reason = '', updated_at = ? WHERE id = ?`
       ).run(user.id, user.name || user.email, now, now, id);
       snapshotMissionFuelApprovalBaseline(db, id);
     } else if (action === "reject") {
@@ -224,7 +229,7 @@ export async function PATCH(
       }
       db.prepare(
         `UPDATE missions SET approval_status = 'revision_requested', approved_by_id = ?, approved_by_name = ?,
-         approved_at = ?, rejection_reason = ?, lifecycle_status = 'active', updated_at = ? WHERE id = ?`
+         approved_at = ?, rejection_reason = ?, updated_at = ? WHERE id = ?`
       ).run(user.id, user.name || user.email, now, reason, now, id);
     }
     const updated = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
