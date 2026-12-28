@@ -1,4 +1,8 @@
 import type Database from "better-sqlite3";
+import {
+  resolveMissionApproverIdentity,
+  resolveMissionCreatorIdentity,
+} from "@/lib/mission-user-identity";
 
 export type MissionIntegrationPayload = Record<string, unknown>;
 
@@ -6,12 +10,10 @@ export function missionRowToIntegrationPayload(
   db: Database.Database,
   row: Record<string, unknown>
 ): MissionIntegrationPayload {
+  const approverResolved = resolveMissionApproverIdentity(db, row);
+  const approverIdentity = approverResolved.identity;
+  const creatorIdentity = resolveMissionCreatorIdentity(db, row);
   const approverId = String(row.approved_by_id || "").trim();
-  let approvedByEmail: string | null = null;
-  if (approverId && approverId !== "integration") {
-    const u = db.prepare("SELECT email FROM users WHERE id = ?").get(approverId) as { email: string } | undefined;
-    approvedByEmail = u?.email ? String(u.email) : null;
-  }
 
   let assignedVehicleCode: string | null = null;
   const assignedVehicleId = String(row.assigned_vehicle_id || "").trim() || null;
@@ -40,7 +42,11 @@ export function missionRowToIntegrationPayload(
     ...row,
     approved_by: row.approved_by_name ?? "",
     approved_by_id: approverId || null,
-    approved_by_email: approvedByEmail,
+    approved_by_email: approverIdentity?.email ?? null,
+    mission_approver_uid: approverIdentity?.firebaseUid ?? null,
+    mission_approver_email: approverIdentity?.email ?? null,
+    created_by_email: creatorIdentity?.email ?? null,
+    created_by_firebase_uid: creatorIdentity?.firebaseUid ?? null,
     approved_at: row.approved_at ?? null,
     fuel_calculator_derived: Number(row.fuel_calculator_derived) === 1,
     reapproval_required: Number(row.reapproval_required) === 1,

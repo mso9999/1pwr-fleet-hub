@@ -2,19 +2,19 @@ import type Database from "better-sqlite3";
 import {
   isMissionEligibleForAutoFuelPr,
   persistFuelPrResult,
+  tripRouteDriftsFromApprovalBaseline,
+  setMissionReapprovalRequired,
   type MissionFuelApprovalRow,
 } from "@/lib/mission-fuel-approval";
 import { requestAutoApprovedFuelPr, DEFAULT_FUEL_PR_PAYMENT_METHOD } from "@/lib/pr-fuel-auto-create";
 import { isUnallocatedVehicleId } from "@/lib/mission-checkout";
+import {
+  resolveMissionApproverIdentity,
+  resolveMissionCreatorIdentity,
+} from "@/lib/mission-user-identity";
 
 function loadMissionRow(db: Database.Database, missionId: string): MissionFuelApprovalRow | null {
   return db.prepare("SELECT * FROM missions WHERE id = ?").get(missionId) as MissionFuelApprovalRow | null;
-}
-
-function approverEmail(db: Database.Database, approverId: string): string | null {
-  if (!approverId || approverId === "integration") return null;
-  const row = db.prepare("SELECT email FROM users WHERE id = ?").get(approverId) as { email: string } | undefined;
-  return row?.email ? String(row.email) : null;
 }
 
 export async function tryAutoCreateApprovedFuelPr(
@@ -43,11 +43,23 @@ export async function tryAutoCreateApprovedFuelPr(
     }
   }
 
-  const eligibility = isMissionEligibleForAutoFuelPr(m, input.vehicleId, input.vehicleCode);
+  const eligibility = isMissionEligibleForAutoFuelPr(db, m, input.vehicleId, input.vehicleCode);
   if (!eligibility.eligible) {
     return { attempted: false, created: false, reason: eligibility.reason };
   }
 
+  if (tripRouteDriftsFromApprovalBaseline(db, input.missionId, input.tripId)) {
+    setMissionReapprovalRequired(db, input.missionId, "trip_route_differs_from_approval_baseline");
+    return { attempted: false, created: false, reason: "trip_route_differs_from_approval_baseline" };
+  }
+
+  const approverResolved = resolveMissionApproverIdentity(db, m);
+  const approverIdentity = approverResolved.identity;
+  if (!approverResolved.resolvable || !approverIdentity) {
+    return { attempted: false, created: false, reason: "missing_resolvable_mission_approver" };
+  }
+
+  const creatorIdentity = resolveMissionCreatorIdentity(db, m);
   const approverId = String(m.approved_by_id || "").trim();
   const orgId = String(m.organization_id || "1pwr_lesotho");
   const litersRow = db.prepare("SELECT fuel_liters FROM missions WHERE id = ?").get(input.missionId) as
@@ -68,8 +80,13 @@ export async function tryAutoCreateApprovedFuelPr(
     approver: {
       id: approverId,
       name: String(m.approved_by_name || approverId),
-      email: approverEmail(db, approverId),
+      email: approverIdentity.email,
     },
+    missionApproverUid: approverIdentity.firebaseUid,
+    missionApproverEmail: approverIdentity.email,
+    missionCreatedById: creatorIdentity?.fleetUserId ?? String(m.created_by_id || ""),
+    missionCreatedByEmail: creatorIdentity?.email ?? null,
+    missionCreatedByFirebaseUid: creatorIdentity?.firebaseUid ?? null,
     missionApprovedAt: String(m.approved_at || new Date().toISOString()),
   });
 

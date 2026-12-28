@@ -2,7 +2,7 @@ import { resolveIdParam } from "@/lib/human-ref";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
-import { canActOnMissionFuel } from "@/lib/fleet-roles";
+import { isFleetManagementForOrg } from "@/lib/fleet-lead-scope";
 import { tryAutoCreateApprovedFuelPr } from "@/lib/mission-fuel-auto-pr";
 
 export const runtime = "nodejs";
@@ -23,13 +23,16 @@ export async function POST(
   const m = db.prepare("SELECT * FROM missions WHERE id = ?").get(missionId) as Record<string, unknown> | undefined;
   if (!m) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  if (
-    !canActOnMissionFuel({
-      role: user.role || "",
-      isCreator: String(m.created_by_id || "") === user.id,
-    })
-  ) {
+  const orgId = String(m.organization_id || "1pwr_lesotho");
+  const callerOrg = String(user.organizationId || "1pwr_lesotho");
+  if (callerOrg !== orgId) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!isFleetManagementForOrg(db, orgId, user)) {
+    return NextResponse.json(
+      { error: "Only fleet management for this organization may retry auto fuel PO creation." },
+      { status: 403 }
+    );
   }
 
   const tripId = String(m.trip_id || "").trim();

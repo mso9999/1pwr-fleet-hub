@@ -138,7 +138,9 @@ export async function PATCH(
   );
 
   const updated = db.prepare("SELECT * FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
-  if (String(updated.approval_status || "").toLowerCase() === "approved") {
+  const prevApproval = String(row.approval_status || "").toLowerCase();
+  const nextApproval = String(updated.approval_status || "").toLowerCase();
+  if (prevApproval !== "approved" && nextApproval === "approved") {
     snapshotMissionFuelApprovalBaseline(db, id);
   }
   recordMutation(db, {

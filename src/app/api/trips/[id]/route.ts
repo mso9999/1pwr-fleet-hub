@@ -7,6 +7,12 @@ import { recordMutation, actorFrom } from "@/lib/record-mutation-log";
 import { normalizeRouteStops } from "@/lib/trip-route";
 import { canEditPrivateDraft, canViewPrivateDraft } from "@/lib/fleet-roles";
 import { isCheckinManagementRole, managementOnlyTripEdits } from "@/lib/trip-checkin";
+import {
+  loadTripRouteSignatureInputs,
+  missionRouteSignature,
+  setMissionReapprovalRequired,
+  tripRouteDriftsFromApprovalBaseline,
+} from "@/lib/mission-fuel-approval";
 
 function tripAuditSubset(r: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -174,6 +180,11 @@ export async function PATCH(
   }
 
   const incomingStops = body.stops !== undefined ? normalizeRouteStops(body.stops) : null;
+  const routeFieldsTouched =
+    body.destination !== undefined ||
+    body.departureLocation !== undefined ||
+    body.tripShape !== undefined ||
+    body.stops !== undefined;
   const tx = db.transaction(() => {
     if (fields.length > 0) {
       values.push(id);
@@ -194,6 +205,24 @@ export async function PATCH(
     }
   });
   tx();
+
+  const missionId = String(priorTrip.mission_id || "").trim();
+  if (missionId && routeFieldsTouched) {
+    const baselineRow = db
+      .prepare("SELECT fuel_route_signature_at_approval FROM missions WHERE id = ?")
+      .get(missionId) as { fuel_route_signature_at_approval: string | null } | undefined;
+    const baseline = String(baselineRow?.fuel_route_signature_at_approval || "").trim();
+    if (baseline) {
+      const tripRoute = loadTripRouteSignatureInputs(db, id);
+      const drift =
+        tripRoute != null
+          ? missionRouteSignature(tripRoute) !== baseline
+          : tripRouteDriftsFromApprovalBaseline(db, missionId, id);
+      if (drift) {
+        setMissionReapprovalRequired(db, missionId, "trip_route_edited_after_approval");
+      }
+    }
+  }
 
   const updated = db.prepare(`
     SELECT t.*, v.code as vehicle_code, v.make as vehicle_make, v.model as vehicle_model

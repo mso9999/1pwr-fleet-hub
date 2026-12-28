@@ -6,6 +6,7 @@ import type Database from "better-sqlite3";
 import { isUnallocatedVehicleId, UNALLOCATED_VEHICLE_CODE } from "@/lib/mission-checkout";
 import { normalizeTripShape, routeStopsEqual, type RouteStopNormalized } from "@/lib/trip-route";
 import { normalizeFuelDisposition } from "@/lib/fuel-calculator";
+import { resolveMissionApproverIdentity } from "@/lib/mission-user-identity";
 
 const BUDGET_EPSILON = 0.01;
 
@@ -24,6 +25,7 @@ export type MissionFuelApprovalRow = {
   approved_by_id?: string | null;
   approved_by_name?: string | null;
   approved_at?: string | null;
+  created_by_id?: string | null;
   trip_id?: string | null;
   assigned_vehicle_id?: string | null;
   fuel_pr_id?: string | null;
@@ -66,6 +68,33 @@ export function missionRouteSignature(input: {
     notes: String(s.notes || "").trim(),
   }));
   return JSON.stringify({ shape, origin, dest, stops });
+}
+
+export function loadTripRouteSignatureInputs(
+  db: Database.Database,
+  tripId: string
+): { tripShape: string; departureLocation: string; destination: string; stops: RouteStopNormalized[] } | null {
+  const t = db
+    .prepare("SELECT trip_shape, departure_location, destination FROM trips WHERE id = ?")
+    .get(tripId) as { trip_shape: string; departure_location: string; destination: string } | undefined;
+  if (!t) return null;
+  const stopRows = db
+    .prepare(
+      `SELECT location, load_out, load_in, notes FROM trip_stops WHERE trip_id = ? ORDER BY stop_number`
+    )
+    .all(tripId) as Array<{ location: string; load_out: string; load_in: string; notes: string }>;
+  const stops = stopRows.map((s) => ({
+    location: String(s.location || "").trim(),
+    loadOut: String(s.load_out || "").trim(),
+    loadIn: String(s.load_in || "").trim(),
+    notes: String(s.notes || "").trim(),
+  }));
+  return {
+    tripShape: String(t.trip_shape || "one_way"),
+    departureLocation: String(t.departure_location || "HQ"),
+    destination: String(t.destination || ""),
+    stops,
+  };
 }
 
 export function loadMissionRouteSignatureInputs(
@@ -160,6 +189,22 @@ export type TripCreateDriftInput = {
   stopPlanChanged: boolean;
 };
 
+/** True when the live trip route no longer matches the signature stored at mission approval. */
+export function tripRouteDriftsFromApprovalBaseline(
+  db: Database.Database,
+  missionId: string,
+  tripId: string
+): boolean {
+  const row = db
+    .prepare("SELECT fuel_route_signature_at_approval FROM missions WHERE id = ?")
+    .get(missionId) as { fuel_route_signature_at_approval: string | null } | undefined;
+  const baseline = String(row?.fuel_route_signature_at_approval || "").trim();
+  if (!baseline) return false;
+  const tripRoute = loadTripRouteSignatureInputs(db, tripId);
+  if (!tripRoute) return false;
+  return missionRouteSignature(tripRoute) !== baseline;
+}
+
 export function missionDriftRequiresReapproval(input: TripCreateDriftInput): string | null {
   if (input.stopPlanChanged) {
     return "trip_route_stops_changed";
@@ -211,6 +256,7 @@ export function autoFuelPrDispositionAllows(disposition: string | null | undefin
 }
 
 export function isMissionEligibleForAutoFuelPr(
+  db: Database.Database,
   m: MissionFuelApprovalRow,
   vehicleId: string,
   vehicleCode?: string | null
@@ -235,6 +281,10 @@ export function isMissionEligibleForAutoFuelPr(
   }
   if (!String(m.approved_by_id || "").trim()) {
     return { eligible: false, reason: "missing_mission_approver" };
+  }
+  const approver = resolveMissionApproverIdentity(db, m);
+  if (!approver.resolvable) {
+    return { eligible: false, reason: "missing_resolvable_mission_approver" };
   }
   if (!String(m.trip_id || "").trim()) {
     return { eligible: false, reason: "no_trip" };

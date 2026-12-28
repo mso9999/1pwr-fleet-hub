@@ -43,10 +43,7 @@ export function GET(request: NextRequest): NextResponse {
     const row = rows[0];
     return NextResponse.json(row ? missionRowToIntegrationPayload(db, row) : null);
   }
-  return NextResponse.json({
-    count: rows.length,
-    missions: rows.map((row) => missionRowToIntegrationPayload(db, row)),
-  });
+  return NextResponse.json(rows.map((row) => missionRowToIntegrationPayload(db, row)));
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {

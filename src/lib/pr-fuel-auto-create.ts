@@ -20,6 +20,11 @@ export type AutoFuelPrRequest = {
     name: string;
     email?: string | null;
   };
+  missionApproverUid?: string | null;
+  missionApproverEmail?: string | null;
+  missionCreatedById?: string | null;
+  missionCreatedByEmail?: string | null;
+  missionCreatedByFirebaseUid?: string | null;
   missionApprovedAt: string;
 };
 
@@ -66,6 +71,11 @@ export async function requestAutoApprovedFuelPr(
     paymentMethod: body.paymentMethod || DEFAULT_FUEL_PR_PAYMENT_METHOD,
     status: body.status,
     approver: body.approver,
+    mission_approver_uid: body.missionApproverUid ?? null,
+    mission_approver_email: body.missionApproverEmail ?? body.approver.email ?? null,
+    mission_created_by_id: body.missionCreatedById ?? null,
+    mission_created_by_email: body.missionCreatedByEmail ?? null,
+    mission_created_by_firebase_uid: body.missionCreatedByFirebaseUid ?? null,
     missionApprovedAt: body.missionApprovedAt,
     source: "fleet_hub_trip_creation",
   };
@@ -90,16 +100,22 @@ export async function requestAutoApprovedFuelPr(
     if (res.status === 409) {
       const prId = String(json.prId || json.pr_id || "").trim();
       const prNumber = String(json.prNumber || json.pr_number || "").trim();
-      if (prId) {
+      const status = String(json.status || "").toUpperCase();
+      if (prId && status === "APPROVED") {
         return {
           ok: true,
           data: {
             prId,
             prNumber: prNumber || prId,
-            status: String(json.status || "APPROVED"),
+            status: "APPROVED",
           },
         };
       }
+      const errMsg = String(json.error || json.message || text || "Conflict without approved fuel PO.").slice(
+        0,
+        500
+      );
+      return { ok: false, error: errMsg, retryable: false };
     }
     if (!res.ok) {
       const errMsg = String(json.error || json.message || text || `HTTP ${res.status}`).slice(0, 500);
