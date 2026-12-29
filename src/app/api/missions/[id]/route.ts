@@ -1,4 +1,4 @@
-import { missionDecisionBlock } from "@/lib/mission-decision-rules";
+import { hasOpenTrip, missionDecisionBlock, missionStepBlock } from "@/lib/mission-decision-rules";
 import { resolveIdParam } from "@/lib/human-ref";
 import { submitWithMissionDuplicateReview } from "@/lib/mission-submission-review";
 import { NextRequest, NextResponse } from "next/server";
@@ -326,6 +326,8 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    const blocked = missionStepBlock(row, "withdraw");
+    if (blocked) return NextResponse.json({ error: blocked, reason: "mission_state" }, { status: 409 });
     if (String(row.trip_id || "").trim()) {
       return NextResponse.json(
         { error: "This mission already has an operational trip and cannot be withdrawn." },
@@ -367,6 +369,8 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    const blocked = missionStepBlock(row, "resubmit");
+    if (blocked) return NextResponse.json({ error: blocked, reason: "mission_state" }, { status: 409 });
     const beforeSnap = missionAuditSubset(row);
     const review = submitWithMissionDuplicateReview(db, {
       organizationId: orgId, createdById: String(row.created_by_id || ""),
@@ -458,6 +462,13 @@ export async function PATCH(
         );
       }
     }
+    // Re-read after the permission lookup: the mission may have changed meanwhile.
+    const live = db.prepare("SELECT approval_status, lifecycle_status, trip_id FROM missions WHERE id = ?").get(id) as Record<string, unknown>;
+    const blocked = missionStepBlock(live, action);
+    if (blocked) return NextResponse.json({ error: blocked, reason: "mission_state" }, { status: 409 });
+    if (action !== "reactivate" && hasOpenTrip(db, live.trip_id)) {
+      return NextResponse.json({ error: "This mission already has an active trip." }, { status: 409 });
+    }
     if (action === "defer") {
       db.prepare(
         `UPDATE missions SET lifecycle_status = 'deferred', rejection_reason = ?, updated_at = ? WHERE id = ?`
@@ -543,6 +554,8 @@ export async function PATCH(
       { status: 409 }
     );
   }
+  const editBlocked = missionStepBlock(row, "edit");
+  if (editBlocked) return NextResponse.json({ error: editBlocked, reason: "mission_state" }, { status: 409 });
   const material = materialMissionFieldsChanged(row, body as Record<string, unknown>);
   if (currentApproval === "pending" && material) {
     const nextDest = String(body.destination ?? row.destination ?? "").trim();
