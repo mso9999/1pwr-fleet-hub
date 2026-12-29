@@ -1,4 +1,5 @@
 import { resolveIdParam } from "@/lib/human-ref";
+import { missionStepBlock } from "@/lib/mission-decision-rules";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getVerifiedFleetUser } from "@/lib/server-auth";
@@ -51,6 +52,8 @@ export async function POST(
   if (life === MISSION_LIFECYCLE_CHECKOUT_HOLD) {
     return NextResponse.json({ error: "Mission is already on checkout hold." }, { status: 400 });
   }
+  const blocked = missionStepBlock(m, "hold");
+  if (blocked) return NextResponse.json({ error: blocked, reason: "mission_state" }, { status: 409 });
 
   const tripId = m.trip_id ? String(m.trip_id) : "";
   if (tripId) {

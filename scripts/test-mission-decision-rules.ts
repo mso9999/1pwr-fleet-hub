@@ -8,7 +8,7 @@ process.env.DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mission-r
 process.env.FLEET_INTEGRATION_API_KEY = "test-integration-key";
 
 async function main(): Promise<void> {
-  const { hrUpdateConflicts, missionDecisionBlock } = await import("../src/lib/mission-decision-rules");
+  const { hrUpdateConflicts, missionDecisionBlock, missionStepBlock } = await import("../src/lib/mission-decision-rules");
   for (const life of ["withdrawn", "cancelled", "capacity_cancelled", "expired_no_trip", "archived_unclosed"]) {
     assert.ok(missionDecisionBlock({ approval_status: "pending", lifecycle_status: life }), life);
   }
@@ -26,6 +26,29 @@ async function main(): Promise<void> {
   assert.equal(hrUpdateConflicts(fleet, "rejected", at("2026-12-09T10:00:00Z")), false, "an earlier HR decision still wins");
   assert.equal(hrUpdateConflicts({ ...fleet, approved_at: null }, "rejected", at("2026-12-09T10:00:00Z")), true, "unknown time keeps the decision");
   assert.equal(hrUpdateConflicts({ approval_status: "pending" }, "approved", 0), false);
+
+  // Every step from every lifecycle, for an approved mission.
+  const lives = ["active", "deferred", "checkout_hold", "capacity_cancelled", "expired_no_trip", "withdrawn", "cancelled", "archived_unclosed"];
+  const allowed: Record<string, string[]> = {
+    hold: ["active", "deferred"],
+    defer: ["active", "checkout_hold"],
+    cancel_capacity: ["active", "deferred", "checkout_hold"],
+    reactivate: ["deferred", "checkout_hold", "capacity_cancelled", "expired_no_trip"],
+    resubmit: ["active", "deferred", "checkout_hold"],
+    withdraw: ["active", "deferred", "checkout_hold"],
+    edit: ["active", "deferred", "checkout_hold"],
+  };
+  for (const [step, from] of Object.entries(allowed)) {
+    for (const life of lives) {
+      const block = missionStepBlock({ approval_status: "approved", lifecycle_status: life }, step as never);
+      assert.equal(block === null, from.includes(life), `${step} from ${life}`);
+      assert.ok(missionStepBlock({ approval_status: "cancelled", lifecycle_status: life }, step as never), `${step} on a cancelled mission`);
+    }
+  }
+  for (const step of ["hold", "defer", "cancel_capacity"] as const) {
+    assert.ok(missionStepBlock({ approval_status: "rejected" }, step));
+    assert.equal(missionStepBlock({ approval_status: "pending", lifecycle_status: null }, step), null);
+  }
 
   // Through the real HR route.
   const { getDb, ensureMissionsTableAndVehicleRequestMissionId } = await import("../src/lib/db");

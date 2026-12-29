@@ -1,6 +1,7 @@
 /**
- * When a mission may still be decided. One place for the approve/reject/revise
- * action in Fleet and for decisions arriving from HR.
+ * The rules for a mission's two statuses: approval_status (has it been agreed) and
+ * lifecycle_status (is it still going ahead). One place for the actions in Fleet and
+ * for decisions arriving from HR.
  */
 export type MissionState = {
   approval_status?: unknown;
@@ -29,6 +30,42 @@ export function missionDecisionBlock(mission: MissionState): string | null {
   if (approval === "cancelled") return "This mission was cancelled and can no longer be decided.";
   if (approval === "draft") return "This mission is still a draft. The requestor must submit it first.";
   return null;
+}
+
+export type MissionStep = "hold" | "defer" | "cancel_capacity" | "reactivate" | "resubmit" | "withdraw" | "edit";
+
+/** Which lifecycles each step may start from. */
+const STEP_FROM: Record<MissionStep, { from: string[]; verb: string }> = {
+  hold: { from: ["active", "deferred"], verb: "put on checkout hold" },
+  defer: { from: ["active", "checkout_hold"], verb: "deferred" },
+  cancel_capacity: { from: ["active", "checkout_hold", "deferred"], verb: "cancelled for capacity" },
+  // Archived missions have their own restore path, which also restores the trip.
+  reactivate: { from: ["deferred", "checkout_hold", "capacity_cancelled", "expired_no_trip"], verb: "reactivated" },
+  resubmit: { from: ["active", "deferred", "checkout_hold"], verb: "resubmitted" },
+  withdraw: { from: ["active", "deferred", "checkout_hold"], verb: "withdrawn" },
+  edit: { from: ["active", "deferred", "checkout_hold"], verb: "changed" },
+};
+
+/** Why this step is not possible in the mission's current state; null when it is. */
+export function missionStepBlock(mission: MissionState, step: MissionStep): string | null {
+  const approval = lc(mission.approval_status);
+  const lifecycle = lc(mission.lifecycle_status) || "active";
+  const { from, verb } = STEP_FROM[step];
+  if (approval === "cancelled") return `This mission was cancelled and cannot be ${verb}. File a new one.`;
+  if (["hold", "defer", "cancel_capacity"].includes(step) && ["draft", "rejected"].includes(approval)) {
+    return `This mission ${approval === "draft" ? "is still a draft" : "was rejected"} and cannot be ${verb}.`;
+  }
+  if (from.includes(lifecycle)) return null;
+  const closed = CLOSED_LIFECYCLES[lifecycle];
+  return `This mission ${closed || `is ${lifecycle === "checkout_hold" ? "on checkout hold" : lifecycle.replace(/_/g, " ")}`} and cannot be ${verb}.`;
+}
+
+/** True while the mission's trip has not been checked in. */
+export function hasOpenTrip(db: { prepare(sql: string): { get(...args: unknown[]): unknown } }, tripId: unknown): boolean {
+  const id = String(tripId || "").trim();
+  if (!id) return false;
+  const trip = db.prepare("SELECT checkin_at FROM trips WHERE id = ?").get(id) as { checkin_at: string | null } | undefined;
+  return Boolean(trip && !trip.checkin_at);
 }
 
 export function isMissionDecided(mission: MissionState): boolean {
