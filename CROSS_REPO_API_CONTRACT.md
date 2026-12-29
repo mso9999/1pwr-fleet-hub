@@ -21,6 +21,8 @@ The key is provisioned in FM's `.env` and shared with PR + AM.
 | GET | `/api/integrations/v1/vehicles/{id}/history` | Vehicle history | `{count, history[]}` | AM |
 | GET | `/api/integrations/v1/missions` | Mission list | `{count, missions[]}` | HR, PR |
 | GET | `/api/integrations/v1/missions/{id}` | Mission detail | `{...}` | HR, PR |
+| POST | `/api/integrations/v1/works-plan-missions` | Draft mission from an issued Nexus works plan row (`sourceRef` `wp:<plan>:v<n>:<row>`, idempotent; switch `FLEET_WORKS_PLAN_MISSIONS=1`) | mission object + `created` | PREDICT (Nexus works plan) |
+| GET | `/api/integrations/v1/works-plan-missions` | Works plan missions by `?sourceRef=` or `?sourcePrefix=` | JSON array | PREDICT |
 
 `GET /api/integrations/v1/missions` returns a **JSON array** of missions (not an envelope). `GET ...?id={missionId}` returns one object or `null`.
 

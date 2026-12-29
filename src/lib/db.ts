@@ -1802,6 +1802,20 @@ function migrateMissionFuelBudget(db: Database.Database): void {
       db.exec(`ALTER TABLE missions ADD COLUMN ${col} ${def}`);
     }
   }
+  // Missions drafted by another system (Nexus works plan): where from, and its stable ref
+  // so a retry returns the same mission instead of creating a second one.
+  const sourceCols: Array<[string, string]> = [
+    ["source_system", "TEXT NOT NULL DEFAULT ''"],
+    ["source_ref", "TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [col, def] of sourceCols) {
+    if (!has(col)) {
+      db.exec(`ALTER TABLE missions ADD COLUMN ${col} ${def}`);
+    }
+  }
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_missions_source_ref ON missions(source_system, source_ref) WHERE source_ref <> ''",
+  );
   db.prepare(
     `UPDATE missions SET fuel_calculator_derived = 1
      WHERE fuel_calculator_derived = 0
